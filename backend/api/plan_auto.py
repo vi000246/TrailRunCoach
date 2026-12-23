@@ -3,7 +3,7 @@
 proposal and 復原.
 
   GET  /api/v1/overview/plan/auto                    settings + pending proposal + last N log entries
-  PUT  /api/v1/overview/plan/auto/settings           {enabled, push, push_days, confirm_big, notify, rpe_rule}
+  PUT  /api/v1/overview/plan/auto/settings           {enabled, push, push_days, confirm_big, confirm_risky, notify, rpe_rule}
   POST /api/v1/overview/plan/auto/run                run now (ignores the data stamp; big changes still held)
   POST /api/v1/overview/plan/auto/proposal/{id}/approve
   POST /api/v1/overview/plan/auto/proposal/{id}/reject
@@ -45,6 +45,7 @@ async def get_auto(limit: int = 10, db: AsyncSession = Depends(get_db)):
 async def put_settings(body: dict = Body(...), db: AsyncSession = Depends(get_db)):
     from backend.settings.repository import AUTO_KEYS, SettingsRepository
     repo = SettingsRepository(db)
+    was = PA.hold_mode(await PA.settings(db))
     try:
         for k in AUTO_KEYS:
             short = k.split(".")[-1]
@@ -55,6 +56,11 @@ async def put_settings(body: dict = Body(...), db: AsyncSession = Depends(get_db
         raise HTTPException(400, str(e))
     await db.commit()
     cfg = await PA.settings(db)
+    if PA.hold_mode(cfg) == "risky" != was and cfg["enabled"] and await PA.pending(db) is not None:
+        # SP-2858: the waiting proposal held a whole run; look at it again now, not after the next
+        # activity — the plan (and the watch) stands still until then
+        await PA.forget_stamp(db)
+        PA.after_settings()
     cfg.pop("state", None)
     return {"settings": cfg}
 
@@ -65,10 +71,7 @@ async def run_now(db: AsyncSession = Depends(get_db)):
     MS.require("plan:auto")
     cooldown.take("plan_auto")                    # SP-714: a cool-down per person (429 COOLDOWN)
     # stamp ignored, but a big change is still held for approval: force=False + no stamp
-    cfg = await PA.settings(db)
-    st = dict(cfg["state"] or {})
-    st.pop("stamp", None)
-    await PA._set_state(db, st)
+    await PA.forget_stamp(db)
     res = await PA.run(db, trigger="manual")
     res.pop("items", None)
     return res

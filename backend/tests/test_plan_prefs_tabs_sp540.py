@@ -21,7 +21,7 @@ WHERE = {
                 "pf-gate", "quality_gate_weeks", "warmup_commute_min", "cooldown_min"],
     "strength": ["strength", "pf-sdays", "pf-sm", "pf-ng", "pf-mv"],
     "races": ["aet_test_days", "taper_days", "transition_weeks", "b2b"],   # SP-569: no heat rows
-    "auto": ["ap-run", "ap_enabled", "ap_push", "ap_push_days", "ap_confirm_big", "ap_rpe_rule", "ap_notify", "ap-err"],
+    "auto": ["ap-run", "ap_enabled", "ap_push", "ap_push_days", "ap_confirm_big", "ap_confirm_risky", "ap_rpe_rule", "ap_notify", "ap-err"],
 }
 
 

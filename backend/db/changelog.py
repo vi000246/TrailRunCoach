@@ -77,7 +77,7 @@ SETTING_COL = "value"
 
 # the user_settings keys a device may change: plain choices whose endpoint only stores them
 SETTING_KEYS = ("charts.map.basemap", "charts.map.overlays", "ui.hint_level",
-                "injury.reentry_step_up", "plan.auto.confirm_big", "plan.auto.rpe_rule")
+                "injury.reentry_step_up", "plan.auto.confirm_big", "plan.auto.confirm_risky", "plan.auto.rpe_rule")
 SETTING_PREFIXES = ("plan.prefs.",)     # 課表偏好: checked as a set (plan_prefs.check)
 
 # activity_tags: one value per column (LWW) …

@@ -83,7 +83,7 @@
     if (p) {
       out.push(`<div class="ap-box ap-pend" role="alert"><h3>${esc(T("common.autoplan.pending_title"))} <span class="meta">${when(p.at)}</span></h3>
         <div>${(p.big || []).map((x) => esc(x.text)).join(esc(T("common.autoplan.sep")))}</div>${itemsHtml(p.items, true)}
-        <div class="meta">${p.notice_uid ? esc(T("common.autoplan.pending_notice")) : ""}${esc(T("common.autoplan.pending_hold"))}</div>
+        <div class="meta">${p.notice_uid ? esc(T("common.autoplan.pending_notice")) : ""}${esc(T((p.big || []).some((x) => x.held) ? "common.autoplan.pending_part" : "common.autoplan.pending_hold"))}</div>
         <div style="margin-top:6px;display:flex;gap:8px"><button class="pri" type="button" data-approve="${p.id}">${esc(T("common.autoplan.approve_btn"))}</button>
         <button type="button" data-reject="${p.id}">${esc(T("common.autoplan.reject_btn"))}</button></div></div>`);
     }

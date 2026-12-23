@@ -708,15 +708,14 @@ def _today(inp: dict) -> str:
 async def _ensure(db: AsyncSession, inp: dict) -> None:
     """First visit of a week, or last week's sessions still open: reconcile, so the
     week is generated into the table and leftovers are marked done / missed."""
+    from backend.engine import plan_auto as PA
     ws = inp["cur"]["week"]["start"]
     if not await PS.initialized(db, ws):
-        await PS.plan_reconcile(db, inp, apply=True)
+        await PA.page_reconcile(db, inp, unless_pending=False)
     elif await PS.has_leftovers(db, ws):
         # a 課表待確認 proposal is waiting (engine/plan_auto.py): don't apply it behind
         # the user's back; the automatic run already applied the done / missed part
-        from backend.engine import plan_auto as PA
-        if await PA.pending(db) is None:
-            await PS.plan_reconcile(db, inp, apply=True)
+        await PA.page_reconcile(db, inp)
 
 
 def _range(scope: str, day: Optional[str], inp: dict) -> tuple[str, str]:
@@ -1948,8 +1947,7 @@ async def _accept_b2b(db: AsyncSession, inp: dict, sg: dict, day: Optional[str])
                     await PS.delete(db, s["uid"])
             entry["uids"] = [a["uid"] for a in added]
             await _save_setting(db, B2B.ACCEPTED_KEY, acc + [entry])
-            if await PA.pending(db) is None:        # a 課表待確認 proposal is waiting: don't apply it here
-                await PS.plan_reconcile(db, inp2, apply=True)
+            await PA.page_reconcile(db, inp2)       # a 課表待確認 proposal is waiting: don't apply it here
     except PS.PlanError as e:
         await _save_setting(db, B2B.ACCEPTED_KEY, acc)
         raise _err(e)
@@ -1978,8 +1976,7 @@ async def _accept_race_sim(db: AsyncSession, inp: dict, sg: dict, day: Optional[
                 if (s["state"] == "active" and s.get("origin") == "auto" and s.get("gen_key") in ("long", "long2")
                         and s.get("day") and week <= s["day"] <= end):
                     await PS.delete(db, s["uid"])
-            if await PA.pending(db) is None:
-                await PS.plan_reconcile(db, inp, apply=True)
+            await PA.page_reconcile(db, inp)
     except PS.PlanError as e:
         raise _err(e)
     return {"sessions": added}
@@ -2766,9 +2763,8 @@ async def delete_session(uid: str, db: AsyncSession = Depends(get_db)):
         from backend.engine import plan_auto as PA
         inp = await _inputs(db)                       # the week without the B2B
         async with _wlock():
-            if await PA.pending(db) is None:
-                _, ch = await PS.plan_reconcile(db, inp, apply=True)
-                changed += [c.get("uid") for c in ch]
+            res = await PA.page_reconcile(db, inp)
+            changed += [c.get("uid") for c in res[1]] if res else []
     out["coros"] = await _sync_watch(db, changed, inp)  # SP-358: off the watch now, not at the next sync
     return out
 
@@ -2879,9 +2875,15 @@ async def push_preview(scope: str = "week", day: Optional[str] = None, db: Async
     inp = await _inputs(db)
     a, b = _range(scope, day, inp)
     today = _today(inp)
+    from backend.engine import plan_auto as PA
     async with _wlock():
         await _ensure(db, inp)
-        new, changes = await PS.plan_reconcile(db, inp, apply=False)
+        cfg = await PA.settings(db)
+        if PA.hold_mode(cfg) == "risky":             # SP-2858: what waits for the user isn't pushed
+            new, changes, held = PA.risky_plan(await PS.load(db), inp, cfg)
+            changes = [c for c in changes if c.get("uid") not in held]
+        else:
+            new, changes = await PS.plan_reconcile(db, inp, apply=False)
     prov = await WT.active(db)
     rows = await prov.all_rows(db)
     bl = PS.blocked_map(inp)
@@ -2980,12 +2982,13 @@ def _auth(e: WT.SyncAuthError, prov=None):
 
 @router.post("/push-coros")
 async def push(scope: str = "week", day: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    from backend.engine import plan_auto as PA
     inp = await _inputs(db)
     a, b = _range(scope, day, inp)
     today = _today(inp)
     async with _wlock():
         await _ensure(db, inp)
-        _, changes = await PS.plan_reconcile(db, inp, apply=True)
+        _, changes = await PA.page_reconcile(db, inp, unless_pending=False)
     # SP-362 B3: COROS outside the writer lock; the store as it is once this push's turn comes
     async with _plock():
         new = await PS.load(db)

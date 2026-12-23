@@ -263,6 +263,9 @@ DEFAULTS: dict[str, Any] = {
     # Only enabled providers can be chosen (Garmin / intervals.icu are stubs for now)
     "plan.push.provider": "coros",
     "plan.auto.confirm_big": True,            # hold big changes for the user's approval
+    # with confirm_big (SP-2858, engine/plan_risk.py): only a risky change waits (a week + > 20 %, a hard
+    # session touched before an A race) and only its sessions; everything else applies on its own
+    "plan.auto.confirm_risky": False,
     "plan.auto.notify": None,                 # watch (a 課表待確認 workout on COROS) | overview (banner only); None = auto (watch with COROS)
     # 跑後自評 (SP-231, engine/adapt.py rule D): an easy / long run rated Hard or more pushes a
     # hard session within 48 h back (推估); on by default
@@ -338,7 +341,7 @@ DEFAULTS: dict[str, Any] = {
 RETIRED_KEYS = ("backup.encryption", "athlete.race_result")
 AUTO_NOTIFY = ("watch", "overview")
 AUTO_KEYS = ("plan.auto.enabled", "plan.auto.push", "plan.auto.push_days", "plan.auto.confirm_big",
-             "plan.auto.notify", "plan.auto.rpe_rule")
+             "plan.auto.confirm_risky", "plan.auto.notify", "plan.auto.rpe_rule")
 MAP_BASEMAPS = ("rudy", "google-terrain", "nlsc-emap", "nlsc-photo", "osm")
 MAP_OVERLAYS = ("contour", "google-roads", "nlsc-roads")
 PREF_ENUMS = {
@@ -498,7 +501,7 @@ def validate(key: str, value: Any) -> None:
     if key == "altitude.nights":
         from backend.engine.altitude import validate_nights
         validate_nights(value)
-    if key in ("plan.auto.confirm_big", "plan.auto.rpe_rule") and not isinstance(value, bool):
+    if key in ("plan.auto.confirm_big", "plan.auto.confirm_risky", "plan.auto.rpe_rule") and not isinstance(value, bool):
         raise ValueError(f"{key} must be true/false")
     if key == "plan.auto.push" and value is not None and not isinstance(value, bool):
         raise ValueError(f"{key} must be true/false")

@@ -106,6 +106,7 @@
   "autoplan.item_why": "：{why}",
   "autoplan.pending_notice": "手錶上有一堂「⚠ 課表待確認」提醒，按下同意／拒絕後會自動移除。",
   "autoplan.pending_hold": "在你決定之前，手錶維持原本的課。",
+  "autoplan.pending_part": "在你決定之前，這幾堂維持原本的課；其他的調整已經套用。",
   "autoplan.approve_btn": "同意，套用並推送",
   "autoplan.reject_btn": "拒絕，維持原本的課",
   "autoplan.undo_btn": "復原",

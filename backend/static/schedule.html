@@ -950,6 +950,10 @@ dialog.sd input.anchor { border-color: var(--accent); box-shadow: inset 0 0 0 1p
           <button type="button" class="qtip" data-manual="schedule#replan" id="ap-big-q" data-i18n-attr="aria-label:schedule.pf.about;data-tip:schedule.pf.ap_big_tip" aria-label="說明"
             data-tip="加量超過 20%、A 賽前 14 天拿掉長跑／強度課、周期改變、推送範圍內超過 3 堂非減量的改變，會先等你同意（門檻推估）。">?</button>
           <input type="checkbox" class="sw pf-c" id="ap-cb" name="ap_confirm_big" role="switch"></div>
+        <div class="pf-r" id="ap-cr-row"><label class="pf-l" for="ap-cr" data-i18n="schedule.pf.ap_risky">只問有風險的</label>
+          <button type="button" class="qtip" data-manual="schedule#replan" data-i18n-attr="aria-label:schedule.pf.about;data-tip:schedule.pf.ap_risky_tip" aria-label="說明"
+            data-tip="只有一週的計畫負荷增加超過 20%，或 A 賽前 14 天內要拿掉、延後、減輕長跑或強度課，才等你同意，而且只留住那幾堂。換訓練周期和其他調整直接套用、推到手錶，記在自動調整紀錄，可以復原（門檻推估）。">?</button>
+          <input type="checkbox" class="sw pf-c" id="ap-cr" name="ap_confirm_risky" role="switch"></div>
         <div class="pf-r"><label class="pf-l" for="ap-rpe" data-i18n="schedule.pf.ap_rpe">跑後自評很累時延後強度課</label>
           <button type="button" class="qtip" data-i18n-attr="aria-label:schedule.pf.about;data-tip:schedule.pf.ap_rpe_tip" aria-label="說明"
             data-tip="輕鬆跑或長跑跑完在 COROS 自評 Hard 以上（換成 RPE ≥ 7），而且 48 小時內有強度課或測試：那堂課延到隔 48 小時的空日，沒有空日就降一階。不會解開疲勞、增幅、跑量、傷病擋下的課；你改過或自己加的課不動；A 賽前 14 天內先等你確認。規則和 1–5 級換算（1→2、2→4、3→5、4→7、5→10）都是推估。">?</button>
@@ -3059,6 +3063,7 @@ function apFill(s, th) {
   E.ap_push.checked = !!AP.push;
   E.ap_push_days.value = AP.push_days ?? 7;
   E.ap_confirm_big.checked = !!AP.confirm_big;
+  E.ap_confirm_risky.checked = !!AP.confirm_risky;        // SP-2858: off unless turned on
   E.ap_rpe_rule.checked = AP.rpe_rule !== false;          // 跑後自評 (SP-231): on unless turned off
   E.ap_notify.value = AP.notify || "overview";
   const tx = th && th.texts ? Object.values(th.texts) : [];
@@ -3072,11 +3077,12 @@ function apSync() {
   PFF.querySelectorAll(".ap-co").forEach((r) => { r.hidden = !co; });
   PFF.querySelectorAll(".ap-nc").forEach((r) => { r.hidden = co; });
   E.ap_push_days.disabled = !E.ap_push.checked;
+  $("ap-cr-row").hidden = !E.ap_confirm_big.checked;     // nothing waits at all: nothing to narrow
 }
 function apRead() {
   if (!AP) return {};
   const E = PFF.elements, out = { enabled: E.ap_enabled.checked, confirm_big: E.ap_confirm_big.checked,
-    rpe_rule: E.ap_rpe_rule.checked };
+    confirm_risky: E.ap_confirm_risky.checked, rpe_rule: E.ap_rpe_rule.checked };
   if (AP.coros_logged_in) Object.assign(out, { push: E.ap_push.checked, push_days: numOrNull(E.ap_push_days.value), notify: E.ap_notify.value });
   return out;
 }

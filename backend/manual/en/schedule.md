@@ -118,6 +118,13 @@ It runs after a sync that brings at least one new activity: reductions (fatigue 
 
 The schedule then shows "Plan to confirm"; agree (apply and push) or refuse (keep the sessions as they were). Every automatic adjustment is in the "Automatic adjustment log", with an undo button.
 
+### Only ask about risky ones
+To stop being asked at every phase change, turn on "Only ask about risky ones" in "⚙ Plan preferences" → "Auto-adjust" (off by default). Then only two kinds of change wait for you:
+- a week's planned load more than 20 % above what it was;
+- a long run, quality session or test removed, postponed or made lighter within 14 days of an A race.
+
+While one waits, only those sessions stay as they were (for a load increase, that week's sessions); the others are updated and pushed to the watch. After you refuse, the same change is not asked again. A phase change and the other adjustments apply at once, are in the "Automatic adjustment log", and can be undone.
+
 ### Blocked dates and rest days
 Travelling: ⋯ → "Set no-training days": no sessions those days, and the week's target hours go down with them (at most 62 days). A "Rest day" is different: that day is kept free and the week's volume moves to the other days.
 :::

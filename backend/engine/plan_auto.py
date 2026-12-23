@@ -18,6 +18,9 @@ Safety
     only takes the done / missed part, the watch keeps what was pushed, and the
     user approves / rejects on the overview / 課表 page. With
     plan.auto.notify = watch a 1-minute「課表待確認」 workout is pushed too.
+    plan.auto.confirm_risky (SP-2858, off by default) on top of it: only a risky change waits, and only
+    the sessions it is about stay as they are — everything else is applied and pushed in the same run,
+    a phase change included (engine/plan_risk.py). Without it a big change holds the whole run.
     Big (thresholds 推估):
       - a week's planned TSS + > 20 % vs the stored (= last pushed) version
         (reductions are the safe direction and apply on their own)
@@ -209,6 +212,13 @@ def _week_tss(ss: list[dict], ws: str) -> tuple[float, int]:
     return sum(PS.session_tss(s) for s in xs), len(xs)
 
 
+def load_up(stored: list[dict], new: list[dict], ws: str) -> Optional[tuple[float, float]]:
+    """(before, after) when the week's planned TSS goes up by more than BIG_TSS_UP, else None."""
+    before, n0 = _week_tss(stored, ws)
+    after, _n1 = _week_tss(new, ws)          # not `_`: that is the i18n function
+    return (before, after) if n0 and before > 0 and after > before * (1 + BIG_TSS_UP) else None
+
+
 def phase_token(phase: Optional[dict]) -> Optional[str]:
     """The phase a run compares with the last one's (classify's 「周期改變」): its kind, "maintain" for a
     base phase that is a 維持期 (SP-102 — the switch into it changes every week's sessions, so it is held
@@ -220,24 +230,28 @@ def phase_token(phase: Optional[dict]) -> Optional[str]:
 
 def classify(stored: list[dict], new: list[dict], items: list[dict], today: str, window_end: str,
              phase: Optional[str], last_phase: Optional[str], days_to_race: Optional[int],
-             reentry_weeks: Optional[set] = None) -> list[dict]:
+             reentry_weeks: Optional[set] = None, weeks: Optional[list] = None) -> list[dict]:
     """Why this run's change is big (empty = apply on its own). Weeks of a
     停訓後恢復期 and the week right after it (`reentry_weeks`) are exempt from
     the TSS rule: Daniels' 50 → 75 → 100 % steps are planned (detraining.md
-    §6.5, 推估)."""
+    §6.5, 推估). `weeks`: the weeks the TSS rule looks at (default: this one and the push window's
+    last). Each reason also says what it is about (SP-2858, engine/plan_risk.py): `week` + `after`,
+    or the session's `uid` / `day` / `kind` (`gone`: it leaves the plan or stops being a hard one)."""
     from backend.engine.reconcile import monday_of
     out = []
     fw = forward(items, today)
-    weeks = sorted({monday_of(today), monday_of(window_end)})
+    if weeks is None:
+        weeks = sorted({monday_of(today), monday_of(window_end)})
     for ws in weeks:
         if reentry_weeks and ws in reentry_weeks:
             continue
-        before, n0 = _week_tss(stored, ws)
-        after, _n1 = _week_tss(new, ws)          # not `_`: that is the i18n function
-        if n0 and before > 0 and after > before * (1 + BIG_TSS_UP):
-            out.append({"rule": "tss", "text": _("{md} 那週計畫負荷 {a:.0f} → {b:.0f}（+{pct:.0f}%，> +{lim:.0f}%）",
-                                                 md=_md(ws), a=before, b=after, pct=(after / before - 1) * 100,
-                                                 lim=BIG_TSS_UP * 100)})
+        up = load_up(stored, new, ws)
+        if up:
+            before, after = up
+            out.append({"rule": "tss", "week": ws, "after": round(after, 1),
+                        "text": _("{md} 那週計畫負荷 {a:.0f} → {b:.0f}（+{pct:.0f}%，> +{lim:.0f}%）",
+                                  md=_md(ws), a=before, b=after, pct=(after / before - 1) * 100,
+                                  lim=BIG_TSS_UP * 100)})
     if days_to_race is not None and days_to_race >= 0:
         race = (dt.date.fromisoformat(today) + dt.timedelta(days=days_to_race)).isoformat()
         start = (dt.date.fromisoformat(race) - dt.timedelta(days=RACE_GUARD_DAYS)).isoformat()
@@ -246,13 +260,15 @@ def classify(stored: list[dict], new: list[dict], items: list[dict], today: str,
                                                 and i.get("kind") not in HARD_LONG)
             k = (i.get("before") or {}).get("kind") or i.get("kind")
             if gone and k in HARD_LONG and start <= (i.get("day") or "") <= race:
-                out.append({"rule": "race", "text": _("A 賽前 {n} 天內拿掉 {md} {name}", n=RACE_GUARD_DAYS,
-                                                      md=_md(i["day"]), name=i["title"])})
+                out.append({"rule": "race", "uid": i["uid"], "day": i["day"], "kind": i.get("kind"), "gone": True,
+                            "text": _("A 賽前 {n} 天內拿掉 {md} {name}", n=RACE_GUARD_DAYS,
+                                      md=_md(i["day"]), name=i["title"])})
             # the self-rating rule (SP-231) and rule D's 太強 (SP-301) only move / step down:
             # still the user's call this close to the A race (research §4.3: tired in a taper is common)
             elif i.get("rule") in (RPE_RULE, OVERHARD_RULE) and any(start <= (d or "") <= race for d in
                                                                      (i.get("day"), (i.get("before") or {}).get("day"))):
                 out.append({"rule": "rpe" if i["rule"] == RPE_RULE else "too_hard",
+                            "uid": i.get("uid"), "day": i.get("day"), "kind": i.get("kind"),
                             "text": _("A 賽前 {n} 天內：{reason}", n=RACE_GUARD_DAYS,
                                       reason=i.get("reason") or i.get("title") or "")})
     for i in [x for x in items if x["action"] == "dropped" and x.get("kind") in HARD_LONG]:
@@ -593,10 +609,25 @@ async def settings(db) -> dict:
     return out
 
 
+def hold_mode(cfg: dict) -> str:
+    """What waits for the user: "all" (a big change holds the whole run), "risky" (SP-2858: only the
+    sessions a risky change is about, engine/plan_risk.py), "off" (nothing)."""
+    if not cfg.get("confirm_big"):
+        return "off"
+    return "risky" if cfg.get("confirm_risky") else "all"
+
+
 async def _set_state(db, state: dict) -> None:
     from backend.settings.repository import SettingsRepository
     await SettingsRepository(db).set("plan.auto.state", state)
     await db.commit()
+
+
+async def forget_stamp(db) -> None:
+    """The next run looks at the plan again although no new activity came in."""
+    state = dict((await settings(db))["state"] or {})
+    state.pop("stamp", None)
+    await _set_state(db, state)
 
 
 _PUSHING: set = set()      # change-log row ids whose push runs in this process now (_push_after)
@@ -615,12 +646,20 @@ def entry_dict(r: PlanChangeLog) -> dict:
             "can_undo": r.status == "applied" and bool(j(r.before_json, []) or j(r.after_json, []))}
 
 
+def _cols(kw: dict) -> dict:
+    """The row's columns: items / before / after / big / push as JSON."""
+    return {(f"{k}_json" if k in ("items", "before", "after", "big", "push") else k):
+            (json.dumps(v, ensure_ascii=False, default=str) if k in ("items", "before", "after", "big", "push")
+             and v is not None else v) for k, v in kw.items()}
+
+
+def _set_entry(r: PlanChangeLog, **kw) -> None:
+    for k, v in _cols(kw).items():
+        setattr(r, k, v)
+
+
 async def _add_entry(db, **kw) -> PlanChangeLog:
-    for k in ("items", "before", "after", "big", "push"):
-        if k in kw:
-            v = kw.pop(k)
-            kw[f"{k}_json"] = None if v is None else json.dumps(v, ensure_ascii=False, default=str)
-    r = PlanChangeLog(athlete_id=current_athlete_id(), created_at=dt.datetime.utcnow(), **kw)
+    r = PlanChangeLog(athlete_id=current_athlete_id(), created_at=dt.datetime.utcnow(), **_cols(kw))
     db.add(r)
     await db.commit()
     return r
@@ -1113,7 +1152,8 @@ async def _run(db, trigger: str, force: bool, approve_id: Optional[int], inp: di
     fw = forward(items, today) + [i for i in items if i["action"] == "dropped"]
     fp = fingerprint(fw) if fw else None
     out: dict = {"status": "noop", "items": items}
-    held = bool(big and cfg["confirm_big"] and not force)
+    risky = hold_mode(cfg) == "risky"
+    held = bool(big and cfg["confirm_big"] and not force and not risky)
     hr_uids = {s["uid"] for s in new if s.get("state") == "active" and (s.get("day") or "") >= today} \
         if hr_changed else set()
     if ps_changed:
@@ -1151,6 +1191,9 @@ async def _run(db, trigger: str, force: bool, approve_id: Optional[int], inp: di
                                  notice_uid=notice["uid"] if notice else None)
             job.update(notice=notice, entry=e.id)
             out = {"status": "pending", "id": e.id}
+    elif risky:
+        out = await _run_risky(db, job, stored=stored, new=new, p=p, approve=approve_id is not None, state=state,
+                               phase=phase, wend=wend)
     else:
         resolved = await _resolve_pending(db, "approved" if approve_id else "superseded", errors, remote) \
             if (p is not None or approve_id) else None
@@ -1181,6 +1224,8 @@ async def _run(db, trigger: str, force: bool, approve_id: Optional[int], inp: di
         # change must stay held on the next sync
         state["phase"] = phase
         state["structure_v"] = STRUCTURE_V          # SP-437: converted (mark_structure)
+        if inp.get("horizon_end"):
+            state["horizon"] = inp["horizon_end"]   # SP-2858: how far the stored plan goes (plan_risk._weeks)
     # the watch removals of this run and any an interrupted push left (review M2): kept in the
     # state until done, so a cancel / crash before the push phase never loses them
     job["remote"] = _pending_remote(state, remote)
@@ -1191,6 +1236,114 @@ async def _run(db, trigger: str, force: bool, approve_id: Optional[int], inp: di
     return out, job
 
 
+async def _run_risky(db, job: dict, *, stored: list[dict], new: list[dict], p: Optional[PlanChangeLog],
+                     approve: bool, state: dict, phase: Optional[str], wend: str) -> dict:
+    """plan.auto.confirm_risky (SP-2858): save and log everything but the sessions a risky change is
+    about (engine/plan_risk.py); those stay as they are, with a proposal waiting for the user. Two
+    rows: `applied` (undo restores it) and `pending` (only the sessions that wait). The same change on
+    the next sync keeps its proposal, brought up to date; a refused one stays out without asking
+    again; `approve` lets the changes `p` asked about through — a risky one it did not show waits."""
+    from backend.engine import plan_risk as RK
+    from backend.engine import plan_store as PS
+    inp, today, cfg, trigger, items = job["inp"], job["today"], job["cfg"], job["trigger"], job["items"]
+    reasons = RK.split(stored, new, items, today, wend, inp.get("days_to_next_a"), reentry_weeks(inp),
+                       state.get("horizon"))
+    asked = json.loads(p.big_json or "[]") if p is not None else []
+    # a proposal from before the switch covered the whole run: approving it applies all of it
+    ok = [r for r in reasons if approve and (RK.known(r, asked) or not any(b.get("held") for b in asked))]
+    rest = [r for r in reasons if r not in ok]
+    refused = RK.keep_refused(state.get("refused") or [], today)
+    ask = [r for r in rest if not RK.known(r, refused)]
+    held = RK.held_uids(stored, new, items, rest, today,
+                        reentry_weeks(inp) | {r["week"] for r in ok if r.get("week")})
+    merged = RK.merge(stored, new, held)
+    # a run that only finds sessions to keep because of a refused change shows nothing for them
+    asked_uids = held if len(ask) == len(rest) else \
+        RK.held_uids(stored, new, items, ask, today, reentry_weeks(inp)) & held
+    turned = bool(state.get("phase") and phase and state["phase"] != phase)
+    done_items = RK.with_why([i for i in items if i.get("uid") not in held], turned)
+    wait_items = RK.with_why([i for i in items if i.get("uid") in asked_uids], turned)
+
+    keep = p is not None and not approve and bool(ask) and all(RK.known(r, asked) for r in ask)
+    gone: set = set()
+    if p is not None and not keep:
+        old = await _resolve_pending(db, "approved" if approve else "superseded", job["errors"], job["remote"])
+        gone = {s["uid"] for s in merged if s["kind"] == NOTICE_KIND} | ({old.notice_uid} if old else set())
+    elif p is None:
+        gone = {s["uid"] for s in merged if s["kind"] == NOTICE_KIND}      # nothing waits: no 課表待確認
+    merged = _without(merged, gone)
+    notice = None
+    if ask and not keep and cfg["notify"] == "watch" and cfg["push"]:
+        notice = notice_session(notice_day(merged, inp.get("activities") or [], today), wait_items, ask)
+        merged = merged + [notice]
+    await PS.save(db, merged)
+
+    out: dict = {"status": "noop", "items": items}
+    big = classify(stored, merged, done_items, today, wend, phase, state.get("phase"), None, None, weeks=[]) + ok
+    if done_items:
+        before, after = _affected(stored, merged, done_items)
+        line = summary(done_items)
+        e = await _add_entry(db, trigger=trigger, status="applied",
+                             summary="；".join([RK.phase_text(state["phase"], phase), line]) if turned else line,
+                             items=done_items, before=before, after=after, big=big or None,
+                             fingerprint=fingerprint(done_items), push={"status": "pushing" if cfg["push"] else "off"},
+                             ref_id=p.id if approve and p is not None else None)
+        job["entry"] = e.id
+        out = {"status": "applied", "id": e.id}
+    if ask:
+        before, after = _affected(stored, new, wait_items)
+        row = {"summary": summary(wait_items, held=True), "items": wait_items, "before": before, "after": after,
+               "big": ask, "fingerprint": fingerprint(wait_items)}
+        if keep:
+            _set_entry(p, **row)
+            await db.commit()
+            job["ask_id"] = p.id
+        else:
+            e = await _add_entry(db, trigger=trigger, status="pending", **row, notice_uid=notice["uid"] if notice else None,
+                                 push={"status": "pushing" if notice else "held", "errors": job["errors"] or None})
+            job.update(ask=e.id, ask_id=e.id, notice=notice)
+    if refused or state.get("refused"):
+        state["refused"] = refused
+    job.update(window=bool(cfg["push"]), big=big, fp=None, items=done_items,
+               ref=p.id if approve and p is not None else None)
+    return out
+
+
+async def page_reconcile(db, inp: dict, unless_pending: bool = True) -> Optional[tuple[list[dict], list[dict]]]:
+    """The reconcile a page visit / a manual push / an accepted suggestion applies by itself: never a
+    change that waits for the user. "all": nothing while a proposal waits (None; `unless_pending`
+    False: applied anyway — the manual push). "risky" (SP-2858): applied, but the sessions a risky
+    change is about stay as they are; the next run asks. (new sessions, changes) — the caller holds
+    the writer lock."""
+    from backend.engine import plan_store as PS
+    cfg = await settings(db)
+    if hold_mode(cfg) != "risky":
+        if unless_pending and await pending(db) is not None:
+            return None
+        return await PS.plan_reconcile(db, inp, apply=True)
+    stored = await PS.load(db)
+    new, changes, held = risky_plan(stored, inp, cfg)
+    await PS.save(db, new)
+    return new, [c for c in changes if c.get("uid") not in held]
+
+
+def risky_plan(stored: list[dict], inp: dict, cfg: dict) -> tuple[list[dict], list[dict], set]:
+    """(the stored plan reconciled without its risky changes, the changes, the uids that stay). Pure."""
+    from backend.api import plan_sessions as API
+    from backend.engine import plan_risk as RK
+    from backend.engine import plan_store as PS
+    adj: list = []
+    new, changes = PS.reconcile_with_adapt(stored, inp, adjustments=adj)
+    today = API._today(inp)
+    wend = (dt.date.fromisoformat(today) + dt.timedelta(days=int(cfg["push_days"] or 7) - 1)).isoformat()
+    items = diff(stored, new, changes, adj)
+    re_weeks = reentry_weeks(inp)
+    reasons = RK.split(stored, new, items, today, wend, inp.get("days_to_next_a"), re_weeks,
+                       (cfg.get("state") or {}).get("horizon"))
+    held = RK.held_uids(stored, new, items, reasons, today, re_weeks)
+    return RK.merge(stored, new, held), changes, held
+
+
 async def _push_after(db, job: dict, out: dict) -> dict:
     """The watch part of a run, after the writer lock (SP-362 B3): under the push lock, take the
     old 課表待確認 copies off, push the new notice or the window (from the stored plan as it is
@@ -1199,9 +1352,8 @@ async def _push_after(db, job: dict, out: dict) -> dict:
     Review M2: cancelled (shutdown, the task cancelled while it waits for the push lock or
     COROS) or failing outside the push itself, the row says `interrupted` instead of staying
     `pushing`, and the removals not done stay in plan.auto.state for the next run."""
-    entry = job.get("entry")
-    if entry is not None:
-        _PUSHING.add(entry)
+    mine = {x for x in (job.get("entry"), job.get("ask")) if x is not None}
+    _PUSHING.update(mine)
     try:
         return await _push_phase(db, job, out)
     except BaseException as e:
@@ -1209,7 +1361,7 @@ async def _push_after(db, job: dict, out: dict) -> dict:
         await asyncio.shield(_interrupted(db, job))
         raise
     finally:
-        _PUSHING.discard(entry)
+        _PUSHING.difference_update(mine)
 
 
 async def _interrupted(db, job: dict) -> None:
@@ -1219,8 +1371,9 @@ async def _interrupted(db, job: dict) -> None:
             await db.rollback()
         except Exception:                   # noqa: BLE001
             pass
-        if job.get("entry") is not None:
-            await _set_push(db, job["entry"], {"status": "interrupted", "errors": job.get("errors") or None})
+        for x in (job.get("entry"), job.get("ask")):
+            if x is not None:
+                await _set_push(db, x, {"status": "interrupted", "errors": job.get("errors") or None})
     except BaseException as e:              # noqa: BLE001 — a dying loop / a locked DB: the reader shows it
         log.warning("auto plan push: interrupted row not written: %s", type(e).__name__)
 
@@ -1230,6 +1383,7 @@ async def _push_phase(db, job: dict, out: dict) -> dict:
     from backend.engine import plan_store as PS
     errors = job["errors"]
     push: Optional[dict] = None
+    asked: Optional[dict] = None            # the notice's own result when the window goes out too (SP-2858)
     done: list = []
     if job["remote"] or job.get("notice") is not None or job.get("window"):
         async with API._plock():
@@ -1243,7 +1397,8 @@ async def _push_phase(db, job: dict, out: dict) -> dict:
                     ns = next((s for s in await PS.load(db) if s["uid"] == job["notice"]["uid"]), None)
                     push = await _push_notice(db, ns, job["inp"], job["today"]) if ns is not None \
                         else {"status": "held"}
-                elif job.get("window"):
+                    asked = push
+                if job.get("window"):
                     push = await push_window(db, await PS.load(db), job["inp"], job["today"], job["days"],
                                              {i["uid"] for i in job["cp_items"]} | (job["hr"][3] if job.get("hr") else set())
                                              | (job["ps"][2] if job.get("ps") else set()))
@@ -1273,6 +1428,8 @@ async def _push_phase(db, job: dict, out: dict) -> dict:
             out = {"status": "applied", "id": e.id, "push": push}
         else:
             out = {"status": "noop", "push": push}
+        if job.get("ask") is not None:
+            await _set_push(db, job["ask"], {**(asked or {"status": "held"}), "errors": errors or None})
     if job["cp"]:
         old, new = job["cp"]
         out["cp_change"] = await _log_cp(db, old, new, job["cp_items"], cfg, out, job["trigger"],
@@ -1283,6 +1440,9 @@ async def _push_phase(db, job: dict, out: dict) -> dict:
     if job.get("ps"):
         old, new, uids = job["ps"]
         out["power_state_change"] = await _log_ps(db, old, new, uids, cfg, out, inp.get("thresholds") or {}, today)
+    if job.get("ask_id") is not None:           # SP-2858: a proposal waits, named next to what was applied
+        out = {**out, "status": "pending", "id": job["ask_id"]} if out["status"] == "noop" else \
+            {**out, "pending": job["ask_id"]}
     return out
 
 
@@ -1300,6 +1460,9 @@ async def reject(db, entry_id: int) -> dict:
         cfg = await settings(db)
         state = dict(cfg["state"] or {})
         state["rejected"] = ((state.get("rejected") or []) + [r.fingerprint])[-REJECTED_KEEP:]
+        no = [b for b in json.loads(r.big_json or "[]") if b.get("held")]
+        if no:                                          # SP-2858: compared by what the change is
+            state["refused"] = (state.get("refused") or []) + no
         remote = _pending_remote(state, remote)         # kept until done (review M2)
         await _set_state(db, state)
     if remote:

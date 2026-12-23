@@ -148,7 +148,7 @@ More: [Replanning and automatic adjustment](schedule.md#replan).
 - more than 3 changes in the push range that are not reductions.
 
 ### Where you are told
-The plan preferences' “Approval notice”: “Watch” pushes a 1-minute “Plan to confirm” session to the watch to remind you; “Overview page only” shows it on the Overview only. Not wanting to be asked: turn off “Ask me before big changes”.
+The plan preferences' “Approval notice”: “Watch” pushes a 1-minute “Plan to confirm” session to the watch to remind you; “Overview page only” shows it on the Overview only. Not wanting to be asked: turn off “Ask me before big changes”; to be asked only when the load goes up too fast or a long or hard session is touched before an A race, turn on “Only ask about risky ones”.
 :::
 
 ## The sessions are not on the watch? {#not-on-watch}

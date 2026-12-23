@@ -19651,6 +19651,30 @@
     "draft": false,
     "src": "backend/engine/plan_auto.py:76"
   },
+  "A 賽前 {n} 天內把 {md} {name} 延到 {to}": {
+    "draft": false,
+    "src": "backend/engine/plan_risk.py:69"
+  },
+  "A 賽前 {n} 天內減輕 {md} {name}": {
+    "draft": false,
+    "src": "backend/engine/plan_risk.py:72"
+  },
+  "依最新的活動重新排課": {
+    "draft": false,
+    "src": "backend/engine/plan_risk.py:37"
+  },
+  "換訓練周期，重新排課": {
+    "draft": false,
+    "src": "backend/engine/plan_risk.py:38"
+  },
+  "換期：{a} → {b}": {
+    "draft": false,
+    "src": "backend/engine/plan_risk.py:193"
+  },
+  "換訓練周期": {
+    "draft": false,
+    "src": "backend/engine/plan_risk.py:193"
+  },
   "A 賽前 {n} 天內拿掉 {md} {name}": {
     "draft": false,
     "src": "backend/engine/plan_auto.py:76"
