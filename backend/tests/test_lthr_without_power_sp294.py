@@ -452,6 +452,33 @@ def test_a_stryd_cp_keeps_the_default_path(monkeypatch):
     assert est["cp"] == STRYD_CP and abs(est["lthr"]["value"] - TRUE_LTHR) <= 2
 
 
+@pytest.mark.parametrize("years", [0, 2])
+def test_the_equipment_is_read_on_the_estimates_day_not_the_real_one(monkeypatch, years):
+    """SP-2983: an estimate as of a day detects the power meter from the 90 days before THAT day. day_power
+    detected it on the real date, so a Stryd runner's estimate as of a past day said 「CP 已過期」."""
+    from backend.engine import power_state as PST
+    day = dt.date.today() - dt.timedelta(days=365 * years)
+    monkeypatch.setitem(globals(), "TODAY", day)                       # the synthetic runs end on that day
+    ds = _DS(_history("trained", scale_of=lambda d: 1.0), src_of=lambda w: PS.STRYD, cp_charts=STRYD_CP)
+    last = ds.workouts[-1]
+    assert PST.day_power(ds, day, day) and PST.activity_power(ds, last, day)
+    est = TH.estimate(ds, day)
+    assert est["cp"] == STRYD_CP and abs(est["lthr"]["value"] - TRUE_LTHR) <= 2
+    # without a day: the runner's equipment now (SP-952) — no Stryd run in the last 90 days, no power meter
+    assert PST.day_power(ds, day) == PST.activity_power(ds, last) == (years == 0)
+
+
+def test_a_past_days_threshold_pace_still_reads_the_present_equipment(monkeypatch):
+    """SP-2983 / SP-952: estimate_tpace is asked for past activities' days; whether the runner has a power
+    meter stays today's answer, only the CP's freshness is that day's."""
+    from backend.engine import power_state as PST
+    asked = []
+    monkeypatch.setattr(PST, "day_power", lambda ds, day, today=None: asked.append((day, today)) or False)
+    past = TODAY - dt.timedelta(days=365)
+    TH.estimate_tpace(_DS([]), past)
+    assert asked == [(past, None)]
+
+
 # SP-950: the app never accepts watch power any more (power_source.effective_accept) — only the stored-off case
 @pytest.mark.parametrize("accept", [False])
 def test_the_threshold_estimate_api_gives_the_load_time_value_for_watch_power_only(monkeypatch, accept):

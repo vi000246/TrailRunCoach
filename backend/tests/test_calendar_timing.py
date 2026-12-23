@@ -3,6 +3,7 @@ inputs, lock_wait, reconcile, view, extras, suggestions (applog.phases). Hand-bu
 (test_plan_store.Env), no dataset."""
 import logging
 import time
+import types
 from datetime import date
 
 import pytest
@@ -19,8 +20,14 @@ def _pin_real_today(monkeypatch):
 
 
 def test_calendar_logs_its_phases(monkeypatch, caplog):
+    # a clock only slow_extras moves: a busy machine stretched a real 0.12 s sleep to 0.27 s (SP-2983)
+    now = [100.0]
+    clock = types.SimpleNamespace(**{**vars(time), "perf_counter": lambda: now[0]})
+    monkeypatch.setattr(plan_sessions, "time", clock)
+    monkeypatch.setattr(applog, "time", clock)
+
     def slow_extras(start, end):
-        time.sleep(0.12)
+        now[0] += 0.12
         return {"activities": [], "phases": []}
     monkeypatch.setattr(plan_sessions, "_range_extras", slow_extras)
     with Env(monkeypatch) as e, caplog.at_level(logging.INFO, logger="backend"):

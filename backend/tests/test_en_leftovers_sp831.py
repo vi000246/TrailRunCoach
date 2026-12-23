@@ -66,6 +66,20 @@ def test_a_long_text_is_quick():
     assert time.perf_counter() - t0 < 2.0
 
 
+def test_only_patterns_that_cannot_match_are_skipped():
+    """SP-2983: a long text took seconds of CPU running ~430 patterns on every part of it. The ones whose own
+    words aren't in the text are skipped now — never one that would have matched, and in the same order."""
+    from backend.i18n import reverse as R
+    idx = R._index("en")
+    for text in ("約 25 g 碳水（一包能量膠或等量） ＋ 喝 350–450 ml", "全程沒有水站：約帶 3950–5500 ml",
+                 "補給站（食物＋水）「CP1 補給」：補水、吃，到下一個有水的站約帶 800–1000 ml",
+                 "我的、補給（站）＋ 一段1，我的、補給（站）＋ 一段2", "我自己寫的賽事名稱"):
+        tried = list(idx.candidates(text))
+        every = [p for head in dict.fromkeys((text[:1], "")) for p in idx.by_head.get(head, [])]
+        assert [p for p in tried if p.rx.fullmatch(text)] == [p for p in every if p.rx.fullmatch(text)]
+        assert len(tried) < len(every) / 4
+
+
 def test_the_calculators_rows_read_back_as_the_english_page_writes_them(client):
     # the same plan computed in both languages (test_en_leftovers_sp921's fake athlete): every Chinese text a
     # share keeps, read back, gives the English one

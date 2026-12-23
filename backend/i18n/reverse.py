@@ -43,16 +43,24 @@ _INDEX: dict[str, tuple[int, "_Index"]] = {}       # locale -> (id of the catalo
 
 
 class _Pat:
-    __slots__ = ("msgid", "rx", "fields", "head", "lit")
+    __slots__ = ("msgid", "rx", "fields", "head", "mids", "tail", "lit")
 
-    def __init__(self, msgid: str, rx: re.Pattern, fields: list, head: str, lit: int):
-        self.msgid, self.rx, self.fields, self.head, self.lit = msgid, rx, fields, head, lit
+    def __init__(self, msgid: str, rx: re.Pattern, fields: list, literals: list, lit: int):
+        self.msgid, self.rx, self.fields, self.lit = msgid, rx, fields, lit
+        # the msgid's text before, between and after its fields
+        self.head, self.mids, self.tail = literals[0], tuple(x for x in literals[1:-1] if x), literals[-1]
+
+    def may_read(self, text: str) -> bool:
+        """The msgid's own text is all in `text`: without it the pattern can't match, and looking is far
+        cheaper than running it (SP-2983: 4 million runs on a 289-character text, nearly all for nothing)."""
+        return text.startswith(self.head) and text.endswith(self.tail) and all(x in text for x in self.mids)
 
 
 def _compile(msgid: str) -> Optional[_Pat]:
-    parts, fields, names, pos = [], [], {}, 0
+    parts, literals, fields, names, pos = [], [], [], {}, 0
     for m in FIELD.finditer(msgid):
-        parts.append(re.escape(msgid[pos:m.start()]))
+        literals.append(msgid[pos:m.start()])
+        parts.append(re.escape(literals[-1]))
         name, spec = m.group(1), m.group(2) or ""
         if name in names:
             parts.append(f"(?P=f{names[name]})")
@@ -63,13 +71,13 @@ def _compile(msgid: str) -> Optional[_Pat]:
         pos = m.end()
     if not fields:
         return None
-    parts.append(re.escape(msgid[pos:]))
+    literals.append(msgid[pos:])
+    parts.append(re.escape(literals[-1]))
     try:
         rx = re.compile("".join(parts), re.S)
     except re.error:
         return None
-    head = msgid[:FIELD.search(msgid).start()]
-    return _Pat(msgid, rx, fields, head, len(FIELD.sub("", msgid)))
+    return _Pat(msgid, rx, fields, literals, len(FIELD.sub("", msgid)))
 
 
 def _has_text(entry: Any) -> bool:
@@ -94,15 +102,19 @@ class _Index:
                 self.by_head.setdefault(pat.head[:1], []).append(pat)
         for lst in self.by_head.values():
             lst.sort(key=lambda p: -p.lit)                  # the most literal text first: the most specific
+        # the msgids that start with a field, by the last character of their text ("": they end with one too)
+        loose = self.by_head.get("", [])
+        self.by_last = {ch: [p for p in loose if p.tail[-1:] in ("", ch)] for ch in {"", *(p.tail[-1:] for p in loose)}}
         leads = sorted((x for x in leads if x), key=len, reverse=True)
         self.splits = re.compile("(?=(?:" + "|".join(re.escape(x) for x in leads) + "))")
 
     def candidates(self, text: str):
         for p in self.by_head.get(text[:1], ()):
-            if text.startswith(p.head):
+            if p.may_read(text):
                 yield p
-        for p in self.by_head.get("", ()):
-            yield p
+        for p in self.by_last.get(text[-1:], self.by_last[""]):
+            if p.may_read(text):
+                yield p
 
 
 def _index(loc: str) -> _Index:
@@ -144,10 +156,11 @@ Read = Optional[tuple[int, str]]      # (how many Chinese characters were left a
 
 class _Ctx:
     """One from_source call: the locale, the index and what has been read so far."""
-    __slots__ = ("loc", "idx", "memo", "join")
+    __slots__ = ("loc", "idx", "memo", "cands", "join")
 
     def __init__(self, loc: str):
         self.loc, self.idx, self.memo = loc, _index(loc), {}
+        self.cands: dict[str, list[_Pat]] = {}              # text -> its candidates (one part is read many times)
         self.join = i18n.translate(JOIN, loc)
 
 
@@ -189,8 +202,11 @@ def _whole(text: str, c: _Ctx, depth: int) -> Read:
     """`text` as one msgid: exact, else the pattern that leaves the fewest Chinese characters."""
     if _has_text(c.idx.cat.get(text)):
         return 0, i18n.translate(text, c.loc)
+    cands = c.cands.get(text)
+    if cands is None:
+        cands = c.cands[text] = list(c.idx.candidates(text))
     best = None
-    for p in c.idx.candidates(text):
+    for p in cands:
         r = _match(p, text, c, depth)
         if r is not None and (best is None or r[0] < best[0]):
             best = r

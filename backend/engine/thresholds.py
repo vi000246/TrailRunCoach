@@ -67,18 +67,18 @@ def _per_run_pace(ds: Dataset, w) -> Optional[dict]:
     return {"lt": asdict(empty), "dp": None if dp is None else asdict(dp), "cp": None, "dp_basis": "pace"}
 
 
-def _activity_power(ds: Dataset, w) -> bool:
+def _activity_power(ds: Dataset, w, today: dt.date) -> bool:
     try:
         from backend.engine import power_state as PST
-        return PST.activity_power(ds, w)
+        return PST.activity_power(ds, w, today)
     except Exception:                       # noqa: BLE001
         return True
 
 
-def _day_power(ds: Dataset, today: dt.date) -> bool:
+def _day_power(ds: Dataset, day: dt.date, today: Optional[dt.date] = None) -> bool:
     try:
         from backend.engine import power_state as PST
-        return PST.day_power(ds, today)
+        return PST.day_power(ds, day, today)
     except Exception:                       # noqa: BLE001
         return True
 
@@ -123,10 +123,10 @@ def estimate(ds: Dataset, today: Optional[dt.date] = None, cp_of=None) -> dict:
     # drift (steady_drift_pace). Each run is judged by power only when it was that day
     # (power_state.activity_power). The load-time grid (fitdataset._estimate_settings, cp_of given: the
     # history the TSS stands on) is left as it was
-    use_power = cp_of is not None or (not off and _day_power(ds, today))
+    use_power = cp_of is not None or (not off and _day_power(ds, today, today))
     data = {}
     for w in runs:
-        if cp_of is None and (not use_power or not _activity_power(ds, w)):
+        if cp_of is None and (not use_power or not _activity_power(ds, w, today)):
             v = ds.cached_series(_KEY, w, lambda w=w: _nan_free(_per_run_pace(ds, w)), extra={"power_on": False})
         elif cp_of is None:
             v = ds.cached_series(_KEY, w, lambda w=w: _nan_free(_per_run(ds, w)))
@@ -380,7 +380,8 @@ def estimate_tpace(ds: Dataset, today: dt.date) -> dict:
     import statistics
     tday = int(math.floor(date_to_day(today)))
     runs = _road_runs(ds, tday)
-    # SP-952: pace at CP only while power is in effect that day (not with a stale CP / no power meter)
+    # SP-952: pace at CP only while power is in effect that day (not with a stale CP / no power meter). Asked
+    # for past activities' days too, so the equipment stays the runner's present one (SP-2983)
     at_cp = _tpace_at_cp(ds, today, runs) if _day_power(ds, today) else None
     if at_cp:
         return at_cp

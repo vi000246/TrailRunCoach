@@ -988,7 +988,7 @@ def gather_runs(ds, today: dt.date, acts: Optional[list] = None) -> list[dict]:
         cached = getattr(ds, "cached_series", None)
         try:
             from backend.engine import power_state as PST
-            pon = PST.activity_power(ds, w)
+            pon = PST.activity_power(ds, w, today)
         except Exception:                   # noqa: BLE001
             pon = True
         if not cached:
@@ -1149,7 +1149,7 @@ def _cp_now(ds, plan, today: dt.date) -> Optional[float]:
     (premise, cp_change) for or against the LTHR then."""
     try:
         from backend.engine import power_state as PST
-        if not PST.day_power(ds, today):
+        if not PST.day_power(ds, today, today):
             return None
     except Exception:                       # noqa: BLE001 — can't tell: as before
         pass

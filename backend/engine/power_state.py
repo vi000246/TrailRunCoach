@@ -673,15 +673,16 @@ def cp_days(ds) -> tuple[list[str], list[str]]:
 CP_DAYS_TTL_S = 60.0
 
 
-def _no_meter_memo(ds) -> bool:
+def _no_meter_memo(ds, today: Optional[dt.date] = None) -> bool:
     memo = _memo(ds)
+    today = today or dt.date.today()
     prof = getattr(getattr(ds, "plan", None), "profile", None) or {}
     key = ("sp952_no_meter", _plan_sig(ds)[0], len(getattr(ds, "workouts", None) or []),
-           repr(sorted((k, str(v)) for k, v in prof.items() if "power" in str(k))))
+           repr(sorted((k, str(v)) for k, v in prof.items() if "power" in str(k))), today.isoformat())
     if memo is not None and key in memo:
         return memo[key]
     try:
-        v = no_meter(ds)
+        v = no_meter(ds, today)
     except Exception:                       # noqa: BLE001
         v = False
     if memo is not None:
@@ -689,21 +690,23 @@ def _no_meter_memo(ds) -> bool:
     return v
 
 
-def day_power(ds, day) -> bool:
+def day_power(ds, day, today: Optional[dt.date] = None) -> bool:
     """Power is in effect on `day` for this Dataset's runner: not ③ and the CP fresh on that day
     (fresh_on over cp_days, and — SP-963 — the all-out efforts on the power curve, efforts_on). True
-    for a Dataset that cannot tell (see above)."""
+    for a Dataset that cannot tell (see above). `today`: the day the equipment is detected on (default:
+    the real one) — an estimate as of another day passes its own (SP-2983)."""
     if not _can_tell(ds):
         return True
-    if _no_meter_memo(ds):
+    if _no_meter_memo(ds, today):
         return False
     tests, races = cp_days(ds)
     return fresh_on(day, tests, races, ds=ds)
 
 
-def activity_power(ds, w) -> bool:
+def activity_power(ds, w, today: Optional[dt.date] = None) -> bool:
     """SP-952: judge this activity by power — day_power on its date and its power trusted
-    (Dataset.power_ok: Stryd only). True for a Dataset that cannot tell (test doubles)."""
+    (Dataset.power_ok: Stryd only). True for a Dataset that cannot tell (test doubles). `today`: as
+    day_power's."""
     if not _can_tell(ds):
         return True
     try:
@@ -712,4 +715,4 @@ def activity_power(ds, w) -> bool:
     except Exception:                       # noqa: BLE001
         return False
     from backend.engine.wko5expr.dataset import day_to_date
-    return day_power(ds, day_to_date(w.day))
+    return day_power(ds, day_to_date(w.day), today)
