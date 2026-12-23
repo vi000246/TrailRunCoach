@@ -106,7 +106,11 @@ NO_SESSION = {("POST", "/api/v1/billing/webhook"), ("POST", "/api/v1/intervals/w
               ("POST", "/api/v1/link/x/token"), ("GET", "/api/v1/link/account"), ("GET", "/api/v1/link/cairn/curves"),
               ("GET", "/share/x"), ("GET", "/share/x/data"), ("GET", "/share/calendar/x.ics"),
               # SP-805: Cairn's 揪團腳程估算 (its service token) and the public 腳程試算 under /share/
-              ("POST", "/api/v1/link/cairn/pace"), ("POST", "/api/v1/link/cairn/pace/me"), ("GET", "/share/pace"), ("POST", "/share/pace/estimate")}
+              ("POST", "/api/v1/link/cairn/pace"), ("POST", "/api/v1/link/cairn/pace/me"), ("GET", "/share/pace"), ("POST", "/share/pace/estimate"),
+              # SP-2859: the owner's AI assistant (its own key; the session is never read)
+              *(("GET", f"/api/assistant/{p}") for p in ("day", "activities", "sync", "changes", "season", "week")),
+              *(("POST", f"/api/assistant/changes/x/{p}") for p in ("approve", "reject", "undo")),
+              ("POST", "/api/assistant/events"), ("PATCH", "/api/assistant/events/x"), ("DELETE", "/api/assistant/events/x")}
 
 # the ticket's own list, spelled out (each one is also in the walk): closed even to read
 BLOCKED_READS = """

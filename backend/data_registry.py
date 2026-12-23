@@ -182,6 +182,13 @@ TABLES: tuple = (
     Table("weight_tokens", SECRET, "weight API tokens (SP-472, weight_auth.py): the SHA-256 of each token (shown "
           "once, never stored), scope weight:write only; tenant-bound",
           secret_fields=("token_hash",), deidentify=("name", "created_at", "last_used_at"), local=True),
+    Table("assistant_keys", SECRET, "the assistant API's keys (SP-2859, assistant_auth.py): the SHA-256 of each key "
+          "(shown once, never stored), read or write; the owner's tenant only",
+          secret_fields=("token_hash",), deidentify=("created_at", "last_used_at"), local=True),
+    Table("assistant_log", DERIVED, "what the assistant's write key did (SP-2859): time, key, action, the change or "
+          "race, before / after, status; the newest assistant_auth.LOG_KEEP rows are kept",
+          deidentify=("at", "detail_json"), local=True,
+          invalidated_by="never recomputed: a log, pruned to the newest rows; safe to delete"),
     Table("debug_tokens", SECRET, "debug API tokens (SP-371, debug_auth.py): the SHA-256 of each token "
           "(the token itself is never stored), its scopes, expiry and the source IPs seen; tenant-bound",
           secret_fields=("token_hash",), deidentify=("name", "last_ip", "ips_json", "created_at", "last_used_at"),

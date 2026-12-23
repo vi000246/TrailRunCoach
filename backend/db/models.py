@@ -683,6 +683,35 @@ class WeightToken(Base):
     last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
+class AssistantKey(Base):
+    """A key of the assistant API (SP-2859, backend/assistant_auth.py): `kind` read | write, one live key
+    of each. Only the SHA-256 is stored (shown once, when made); revoked rows stay so the log can say which
+    key it was. The owner's tenant only. New table: create_all."""
+    __tablename__ = "assistant_keys"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8))
+    prefix: Mapped[str] = mapped_column(String(16))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class AssistantLog(Base):
+    """What a write key did (SP-2859): one row per call that reached a write endpoint — which key, the
+    action (approve | reject | undo | event_add | event_edit | event_delete), on what, before / after, the
+    answer's status. The newest assistant_auth.LOG_KEEP rows are kept. New table: create_all."""
+    __tablename__ = "assistant_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    key_id: Mapped[int] = mapped_column(Integer)
+    key_prefix: Mapped[str] = mapped_column(String(16))
+    action: Mapped[str] = mapped_column(String(16))
+    ref: Mapped[Optional[str]] = mapped_column(String(80), nullable=True)      # the change's id / the event's id
+    detail_json: Mapped[str] = mapped_column(Text, default="{}")
+    status: Mapped[int] = mapped_column(Integer)
+
+
 class Change(Base):
     """One change of a synced user row (SP-312 trial, db/changelog.py; docs/research/local-first-sync.md
     §5.1, §9): a column of a user_settings key or an activity_tags row, set on a device (pushed through

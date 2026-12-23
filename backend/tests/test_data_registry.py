@@ -133,7 +133,8 @@ def test_what_stays_on_this_machine_is_marked_local():
     assert set(ss.cursor_fields) == {"last_sync_at", "last_sync_cursor", "coros_last_sync_at", "garmin_last_sync_at",
                                      "intervals_last_sync_at"}
     assert {t.name for t in R.TABLES if t.local} == {"debug_tokens", "debug_audit", "debug_auth_failures",
-                                                     "weight_tokens"}           # SP-472: the weight API's tokens
+                                                     "weight_tokens",           # SP-472: the weight API's tokens
+                                                     "assistant_keys", "assistant_log"}   # SP-2859
     from backend.engine.debug_view import secret_key
     from backend.settings.repository import DEFAULTS
 
@@ -164,8 +165,10 @@ def test_workout_files_marks_its_user_fields_and_sync_state_is_secret():
     sealed = {c for t, c in secrets.SEALED_DB_COLUMNS if t == "sync_state"}
     assert sealed <= set(ss.secret_fields)
     assert {"coros_password_sealed", "tp_password_sealed"} <= set(ss.secret_fields)
-    # SP-371: the debug API's token hashes are credentials too; SP-472: the weight API's as well
-    assert [t.name for t in R.of_class(R.SECRET)[0]] == ["sync_state", "weight_tokens", "debug_tokens"]
+    # SP-371: the debug API's token hashes are credentials too; SP-472: the weight API's as well; SP-2859:
+    # the assistant API's keys
+    assert [t.name for t in R.of_class(R.SECRET)[0]] == ["sync_state", "weight_tokens", "assistant_keys",
+                                                          "debug_tokens"]
 
 
 # ---------------------------------------------------------------- files

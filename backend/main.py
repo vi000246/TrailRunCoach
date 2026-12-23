@@ -41,6 +41,7 @@ from backend.api import coach_board as coach_board_api
 from backend.api import viewing as viewing_api
 from backend.api import pwa as pwa_api
 from backend.api import weight as weight_api
+from backend.api import assistant as assistant_api
 from backend.api import manual as manual_api
 from backend.api import intervals as intervals_api
 from backend.api import about as about_api
@@ -220,6 +221,7 @@ def build_app(demo: bool | None = None) -> FastAPI:
                                   archive_api.router,
                                   calendar_api.router, calendar_api.feed_router,
                                   debug_api.router, debug_api.admin_router, weight_api.router,
+                                  assistant_api.router, assistant_api.keys_router,
                                   intervals_api.router, change_sync_api.router, billing_api.router,
                                   xp_api.router, xp_api.page_router, ai_api.router)}
     routers = [
@@ -250,6 +252,9 @@ def build_app(demo: bool | None = None) -> FastAPI:
         # 體重同步 (SP-472): POST …/weight/measurements takes a weight-only token (iOS Shortcut / Health
         # Auto Export), the rest is the 設定頁's; never in the demo
         weight_api.router,
+        # the owner's AI assistant (SP-2859, docs/assistant-api.md): /api/assistant/* takes its read / write key
+        # only; the keys are made on the settings page. Owner only: the demo never mounts either
+        assistant_api.router, assistant_api.keys_router,
         # intervals.icu (SP-346): the OAuth callback and the webhook (its own secret, no session);
         # never in the demo
         intervals_api.router,

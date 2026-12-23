@@ -157,6 +157,14 @@ ul.failed li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10p
 .link-row ul { margin: 4px 0 6px; padding-left: 20px; }
 .link-row.link-asked, .link-asked { outline: 2px solid var(--accent, #2a7); outline-offset: 4px; border-radius: 4px; }
 /* AI 問答's sources (SP-997, mock A): one card each, in the order they are tried */
+/* the AI assistant's two keys (SP-2859) */
+#assistant .asst-key { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+#assistant .asst-txt { flex: 1 1 240px; min-width: 0; }
+#assistant .asst-name { font-weight: 600; }
+#assistant .asst-acts { display: flex; gap: 8px; }
+#assistant .asst-acts button { white-space: nowrap; }
+#assistant #asst-made { padding: 10px 0; border-top: 1px solid var(--line); }
+#assistant #asst-log .asst-row { padding: 6px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 #askai .ai-src { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 10px; min-width: 0; }
 #askai .ai-src.off { border-style: dashed; }
 #askai .ai-src-head { display: flex; align-items: center; gap: 10px; }
@@ -1266,6 +1274,29 @@ html.viewing #plan-sum, html.viewing #equip, html.viewing .tabs [role="tab"]:not
         <p class="meta" id="dbg-stats"></p>
         <table class="wt"><tbody id="dbg-fails"></tbody></table></details>
     </div>
+  </section>
+
+  <!-- the keys of the owner's AI assistant (SP-2859, api/assistant.py, docs/assistant-api.md; logic:
+       static/assistant_api.js): shown when GET /api/v1/settings/assistant-keys answers (403 for anyone else) -->
+  <section id="assistant" hidden>
+    <h2><span data-i18n="settings.asst.title">AI 助理的金鑰</span> <button type="button" class="q" aria-label="說明" data-i18n-attr="aria-label:settings.thr.q_aria;title:settings.asst.help" title="給你自己的 AI 助理用的兩把金鑰，跟網站登入分開。讀的只能看：某一天的課、最近的活動、同步狀態、課表改動、周期與賽事、一週摘要。寫的只能同意、拒絕、復原課表改動，和新增或修改賽事，不能刪除賽事。兩把都碰不到其他功能，也拿不到 GPS 軌跡、密碼和帳號資料。金鑰只在產生時顯示一次，伺服器只存雜湊。">?</button></h2>
+    <div class="asst-key" data-kind="read">
+      <div class="asst-txt"><div class="asst-name" data-i18n="settings.asst.read">讀取金鑰</div>
+        <div class="meta" data-i18n="settings.asst.read_what">看課表、活動、同步狀態、課表改動、賽事和一週摘要</div>
+        <div class="meta asst-state"></div></div>
+      <div class="asst-acts"><button type="button" class="asst-make"></button>
+        <button type="button" class="danger asst-revoke" data-i18n="settings.debug.revoke" hidden>撤銷</button></div></div>
+    <div class="asst-key" data-kind="write">
+      <div class="asst-txt"><div class="asst-name" data-i18n="settings.asst.write">寫入金鑰</div>
+        <div class="meta" data-i18n="settings.asst.write_what">同意、拒絕、復原課表改動，新增或修改賽事（不能刪除）</div>
+        <div class="meta asst-state"></div></div>
+      <div class="asst-acts"><button type="button" class="asst-make"></button>
+        <button type="button" class="danger asst-revoke" data-i18n="settings.debug.revoke" hidden>撤銷</button></div></div>
+    <div id="asst-made" hidden><p class="meta" id="asst-made-what" role="status"></p>
+      <div class="row"><input type="text" id="asst-token" readonly style="flex:1;min-width:0">
+        <button type="button" id="asst-copy" data-i18n="settings.cal.copy">複製</button></div></div>
+    <h3 style="margin:12px 0 4px;font-size:14px" data-i18n="settings.asst.log">AI 助理最近做了什麼</h3>
+    <div class="list" id="asst-log"></div>
   </section>
 
   <!-- AI 問答 (SP-785 / SP-786, backend/ai; logic: static/ai_settings.js): the owner, or a member with
@@ -3773,7 +3804,7 @@ const TABS = {
   prefs: ["appearance", "map"],        // 偏好設定 (SP-1011): how the site looks and opens, not about you
   body: ["basis"],
   data: ["sync", "weightsync", "backup", "archive", "device", "calendar"],
-  advanced: ["mode", "calib", "fixes", "debugapi", "askai", "upstream"],
+  advanced: ["mode", "calib", "fixes", "debugapi", "assistant", "askai", "upstream"],
   cairn: ["cairn"],
   coach: ["coach"],
 };
@@ -3910,6 +3941,7 @@ if (window.FitFolder) FitFolder.mount($("fit-folder"), { onDone: (r) => { if (r.
 }
 </script>
 <script src="/api/v1/static/debug_api.js"></script>
+<script src="/api/v1/static/assistant_api.js"></script>
 <script src="/api/v1/static/ai_settings.js"></script>
 <script src="/api/v1/static/coach_settings.js"></script>
 <script src="/api/v1/static/weight_sync.js"></script>

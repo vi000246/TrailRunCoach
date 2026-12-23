@@ -21590,5 +21590,69 @@
   "Cairn 會送來一條路線的 GPX，這裡用你的登山紀錄（上坡、平路、下坡速度與停留習慣）算出腳程回給它。GPX 算完就丟，不留檔。不讀心率或其他健康資料。": {
     "draft": true,
     "src": "backend/accounts/links.py"
+  },
+  "資料還在整理，請稍後再試": {
+    "draft": false,
+    "src": "backend/api/assistant.py:106"
+  },
+  "原本排在 {day}": {
+    "draft": false,
+    "src": "backend/api/assistant.py:192"
+  },
+  "原本 {n} 分鐘": {
+    "draft": false,
+    "src": "backend/api/assistant.py:194"
+  },
+  "原本是「{title}」": {
+    "draft": false,
+    "src": "backend/api/assistant.py:196"
+  },
+  "這週是{mode}": {
+    "draft": false,
+    "src": "backend/api/assistant.py:209"
+  },
+  "這堂有改動在等你同意": {
+    "draft": false,
+    "src": "backend/api/assistant.py:211"
+  },
+  "{name} 登入已過期，要到設定頁重新登入": {
+    "draft": false,
+    "src": "backend/api/assistant.py:302"
+  },
+  "{name} 沒有登入，沒辦法同步": {
+    "draft": false,
+    "src": "backend/api/assistant.py:304"
+  },
+  "上次從 {name} 同步失敗": {
+    "draft": false,
+    "src": "backend/api/assistant.py:306"
+  },
+  "這一週還沒開始": {
+    "draft": false,
+    "src": "backend/api/assistant.py:541"
+  },
+  "start 要是週一的日期（YYYY-MM-DD）": {
+    "draft": false,
+    "src": "backend/api/assistant.py:639"
+  },
+  "已經有這場賽事了": {
+    "draft": false,
+    "src": "backend/api/assistant.py:763"
+  },
+  "沒有要改的欄位": {
+    "draft": false,
+    "src": "backend/api/assistant.py:782"
+  },
+  "多日行程的距離和爬升是每天加起來的，要到網站上改": {
+    "draft": false,
+    "src": "backend/api/assistant.py:785"
+  },
+  "賽事不能從這裡刪除，要到網站上刪": {
+    "draft": false,
+    "src": "backend/api/assistant.py:794"
+  },
+  "只有站主可以使用 AI 助理的金鑰": {
+    "draft": false,
+    "src": "backend/api/assistant.py:802"
   }
 }

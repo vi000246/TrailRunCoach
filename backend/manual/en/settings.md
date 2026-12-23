@@ -181,6 +181,22 @@ Faster than the world-record average speed for the same duration by 15 % over a 
 "Comparison mode" leaves out the data fixes and your test values, for comparing with another platform's numbers; with sign-in only an administrator sees it, and it changes only that administrator's own screens. Power-spike fixes apply only in "my formulas".
 :::
 
+## Advanced: AI assistant keys {#assistant}
+
+For your own AI assistant: it can read your plan and the sync state, answer plan changes that wait for approval, and add or edit races.
+
+1. In Advanced › AI assistant keys press Create once for the read key and once for the write key, and copy each to the assistant. A key is shown only this once.
+2. The read key only looks: a day's sessions, recent activities, the sync state, plan changes, the season and races, a week's summary.
+3. The write key only approves, declines or undoes plan changes, and adds or edits races; it can't delete a race.
+4. Revoke stops a key at once; Replace stops the old one.
+
+"What the assistant did recently" lists what it did with the write key, refused calls too.
+
+:::deep
+### What the assistant can't get
+GPS tracks, passwords, account data, sleep and recovery. The two keys open nothing else on the site. After a race changes, the plan is rebuilt around the new date at once while automatic adjustment is on; risky changes still wait for you. Only the person who runs the site sees this section.
+:::
+
 ## Account {#account}
 
 With sign-in, "Personal › Account" has **Download my data**, the consent to cross-user analysis, linked services and **Delete account**. The single-user app has no account section.

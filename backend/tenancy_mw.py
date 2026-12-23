@@ -35,6 +35,9 @@ above), per request:
      token's user from accounts.db, the owner only (scope debug:*), the owner's tenant, no session;
      the debug API checks the token against the tenant's own row again; a POST under
      /api/v1/debug/write/ likewise (SP-802: write:config, previewed, undoable). Nothing else opens with it
+     — and everything under /api/assistant/ (SP-2859, assistant_auth.py: the owner's own AI assistant), which
+     never reads the session cookie: an assistant key of the owner (scope assistant:read / :write), the
+     owner's tenant; the endpoint checks the key and what it may do against the tenant's own row again
      — and everything under /api/v1/link/ (SP-329, accounts/links.py: 疊石 Cairn, server to server),
      which never reads the session cookie: POST /api/v1/link/<project>/token with no tenant (the
      endpoint checks the project's shared secret); a GET / HEAD of a route in links.ROUTES (a POST of
@@ -61,6 +64,9 @@ above), per request:
   7c. a 2xx write that changes a race, the phases or the 課表 (coach_board.changes_plan, SP-826): a
      coached student's board summary is marked stale and its computation queued (coach_board.mark_stale)
   8. an answer without Cache-Control gets "private, no-store"
+
+An assistant key (SP-2859) opens /api/assistant/* only: in owner and sign-in mode a request that carries one
+on any other path is refused (403 ASSISTANT_KEY_ONLY) before anything else, its cookie not looked at.
 
 Demo mode, per request:
   1. abuse limits: body ≤ 6 MB, a token bucket per client IP (client_ip:
@@ -94,6 +100,7 @@ MAX_BODY = 6 * 1024 * 1024
 WEIGHT_INGEST = "/api/v1/weight/measurements"   # SP-472: the one path a weight token opens (sign-in mode)
 DEBUG_PREFIX = "/api/v1/debug/"                 # SP-406: the paths a debug token opens (sign-in mode, GET / HEAD)
 DEBUG_WRITE_PREFIX = "/api/v1/debug/write/"     # SP-802: … and the POSTs it opens (engine/debug_write.py)
+ASSISTANT_PREFIX = "/api/assistant/"            # SP-2859: the only paths an assistant key opens (assistant_auth.py)
 INTERVALS_WEBHOOK = "/api/v1/intervals/webhook"  # SP-346: intervals.icu's webhook (its own secret, no session)
 BILLING_WEBHOOK = "/api/v1/billing/webhook"      # SP-328: Polar's webhook (its own signature, no session)
 LINK_PREFIX = "/api/v1/link/"                   # SP-329: another project's calls (accounts/links.py)
@@ -396,6 +403,11 @@ class TenancyMiddleware:
             # the mode is frozen at start-up (main.lifespan); decided here only if that never ran.
             # A half-done configuration raises here too: every request fails, none is the owner's
             signin = (LG.mode() or LG.decide()) == LG.SIGNIN
+        if kind == "http" and not demo and not (scope.get("path") or "").startswith(ASSISTANT_PREFIX):
+            from backend import assistant_auth as AA
+            if AA.token_from_headers(_headers(scope)) is not None:      # SP-2859: good for nothing else
+                await _json_response(send, 403, {"detail": {"code": "ASSISTANT_KEY_ONLY"}})
+                return
         if signin and kind == "websocket":            # none exist; never one past the gate
             await send({"type": "websocket.close", "code": 1008})
             return
@@ -461,6 +473,9 @@ class TenancyMiddleware:
             if dtok is not None:                   # SP-406: the debug API's own token, no session
                 await self._debug_token(scope, receive, send, dtok)
                 return
+        if path.startswith(ASSISTANT_PREFIX):              # SP-2859: a key or nothing; never a session or a cookie
+            await self._assistant_key(scope, receive, send)
+            return
         if path.startswith(LINK_PREFIX):
             # SP-329: another project of ours (疊石 Cairn), server to server; never a session or a cookie
             await self._link(scope, receive, send, method, path)
@@ -783,6 +798,40 @@ class TenancyMiddleware:
             await send(message)
         try:
             await self.app(scope, receive, send_wrapper)
+        finally:
+            LG.reset_user(utok)
+            tenancy.reset(ttok)
+
+    async def _assistant_key(self, scope, receive, send):
+        """Sign-in mode, /api/assistant/* (SP-2859, assistant_auth.py): the key's user from accounts.db — the
+        owner only —, the owner's tenant; no session and no CSRF header (no cookie is read). The endpoint
+        checks the key against the tenant's own row again (revoked, read or write). 401 without a good one,
+        429 once the IP failed too often."""
+        from backend import assistant_auth as AA
+        from backend.accounts import login as LG, store, tenants as TN
+        token = AA.token_from_headers(_headers(scope))
+        try:
+            got = await run_in_threadpool(store.service_token, token) if token else None
+        except Exception as e:                     # noqa: BLE001 — accounts.db unreadable
+            import logging
+            logging.getLogger(__name__).warning("assistant key lookup failed: %s", type(e).__name__)
+            await _json_response(send, 503, {"detail": {"code": "UNAVAILABLE"}}, [(b"retry-after", b"10")])
+            return
+        if got is None or not (got[1] & set(AA.SCOPE.values())) or not (got[0].is_owner or int(got[0].id) == 1):
+            st = AA.failed(RL.client_ip(scope))
+            await _json_response(send, st, {"detail": {"code": "BLOCKED" if st == 429 else
+                                                       "TOKEN_INVALID" if token else "TOKEN_MISSING"}},
+                                 [(b"retry-after", str(AA.FAIL_BLOCK_S).encode())] if st == 429
+                                 else [(b"www-authenticate", b"Bearer")])
+            return
+        user = got[0]
+        tenant = TN.tenant_of(user)
+        await TN.ensure_ready(tenant)
+        ttok = tenancy.set_current(tenant)
+        utok = LG.set_user(user)
+        scope.setdefault("state", {})["tenant"] = tenant
+        try:
+            await self.app(scope, receive, send)
         finally:
             LG.reset_user(utok)
             tenancy.reset(ttok)

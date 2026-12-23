@@ -44,8 +44,8 @@ _SECRET_SEGMENTS = ("password", "passwd", "pwd", "secret", "secrets", "cookie", 
                     "api_key", "private_key", "share_id", "session_cookie", "user_id", "username", "data_dir",
                     "file_path")
 _SECRET_KEY = re.compile(r"(?:^|_)(?:" + "|".join(sorted(_SECRET_SEGMENTS, key=len, reverse=True)) + r")(?:_|$)")
-# credential-looking values: a debug token, a Fernet blob, a JWT
-_SECRET_VALUE = re.compile(r"^(?:trcd_|gAAAAA)|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
+# credential-looking values: a debug token, an assistant key, a Fernet blob, a JWT
+_SECRET_VALUE = re.compile(r"^(?:trcd_|trca[rw]_|gAAAAA)|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
 # coordinates inside text: lat=25.03 / longitude: 121.5 / "25.0331,121.5654"
 _COORD_KV = re.compile(r"(?i)\b(lat(?:itude)?|lon(?:gitude)?|lng)(\s*[=:]\s*)-?\d{1,3}(?:\.\d+)?")
 _COORD_PAIR = re.compile(r"-?\d{1,3}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}")

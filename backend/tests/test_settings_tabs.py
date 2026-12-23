@@ -49,7 +49,8 @@ def test_four_tabs_each_section_on_one():
     assert 'id="power"' not in PAGE
     assert {"sync", "weightsync", "backup", "archive", "device", "calendar"} == set(tabs["data"])     # 運動紀錄保留 (SP-317),
     # 這台裝置的離線資料 (SP-322), 體重同步 (SP-472)
-    assert {"mode", "calib", "fixes", "debugapi", "upstream", "askai"} == set(tabs["advanced"])   # debugapi: SP-371; upstream: SP-373; askai: SP-786
+    # debugapi: SP-371; upstream: SP-373; askai: SP-786; assistant: SP-2859
+    assert {"mode", "calib", "fixes", "debugapi", "assistant", "upstream", "askai"} == set(tabs["advanced"])
     # a section without an id would land on 進階設定 silently: there is none
     assert len(re.findall(r"<section\b", MAIN)) == len(secs) + len(BASIS_IDS)
 
