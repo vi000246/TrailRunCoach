@@ -23,6 +23,13 @@ from backend.demo import athlete as A
 
 SHOWCASE_DAYS = 21
 VOLUME = 1.0                  # the weekly hours' factor (athlete.apply_level, SP-611's levels)
+# SP-1069: no 6×4′ in the first weeks of the data. A session is judged by power only while the CP is fresh that
+# day (engine/power_state.fresh_on: a CP test or a race in the last 42 days, or a PD fit with hard efforts under
+# it). A short history (the 8-week build) starts between the plan's CP rows and its first PD fit has no all-out
+# effort in it: whether the fit came out hung on the noise, so the data of a Friday / Saturday anchor had a stale
+# CP on its interval day — judged by HR, where a 4′ rep is too short to count (the HR lag) — and the 6×4′ read as
+# an easy run. A tempo's 12′ stretches read hard by power and by HR alike.
+CP_SETTLE_DAYS = 42           # = power_state.fresh_days()
 
 
 @dataclass
@@ -392,7 +399,8 @@ def schedule(seed: int, anchor: dt.date, weeks: int = 52) -> Season:
             if any((d + dt.timedelta(days=j)) in fixed for j in (-1, 1)):
                 continue
             if tmpl.get(i) is not None:
-                todo.append((d, tmpl[i]))
+                early = tmpl[i] == "interval" and (d - start).days < CP_SETTLE_DAYS
+                todo.append((d, "tempo" if early else tmpl[i]))
         # share the week's hours out (the first partial week / a sick week gets
         # its share; the week cut by the showcase window keeps its full load)
         live = sum(1 for d in days if start <= d and d not in gap)

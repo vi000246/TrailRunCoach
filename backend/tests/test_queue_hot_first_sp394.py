@@ -20,13 +20,6 @@ import pytest
 from backend import jobs, tenancy
 
 
-@pytest.fixture(autouse=True)
-def clean():
-    jobs.reset()
-    yield
-    jobs.reset()
-
-
 # the most a test waits for a gate, a thread or a condition (SP-394 Q2-3, owner 2026-10-20: 10 → 30 s — 10 s timed
 # out on a very busy machine, load ~167; only the waits' ceiling, no assertion changed)
 WAIT = 30.0
@@ -37,6 +30,23 @@ def _wait(cond, s=5.0):
     while not cond() and time.monotonic() < end:
         time.sleep(0.005)
     return cond()
+
+
+BACKGROUND = ("job-", "warmup-low-", "status-refresh")     # the threads of the queue and of a warm-up
+
+
+def _idle() -> bool:
+    return not any(jobs.snapshot().values()) and not any(t.name.startswith(BACKGROUND) for t in threading.enumerate())
+
+
+@pytest.fixture(autouse=True)
+def clean(monkeypatch):
+    """SP-2878: a test ends when its background work has — a back-fill still going on a slow machine ran on
+    into the next test's records. Before monkeypatch undoes the test's patches (so it asks for it)."""
+    jobs.reset()
+    yield
+    _wait(_idle, WAIT)                                   # only a wait: a red test may still hold a gate
+    jobs.reset()
 
 
 def _hold(**kw):
@@ -286,8 +296,9 @@ def _tier(name):
     return jobs.tier_of(TODAY - dt.timedelta(days=int(name[1:5])), TODAY)
 
 
-def _spy_steps(AA, monkeypatch, gate=None):
-    """Every compute_blocking call: (its files newest first, the job's class, priority)."""
+def _spy_steps(AA, monkeypatch, gate=None, at=2):
+    """Every compute_blocking call: (its files newest first, the job's class, priority); the `at`-th
+    one is held until `gate`."""
     real, steps = AA.compute_blocking, []
 
     def spy(ds, progress=None, recorded=None, only=None, context=None):
@@ -295,7 +306,7 @@ def _spy_steps(AA, monkeypatch, gate=None):
         names = [w.entry.file.split("/")[-1] for w in sorted((w for w in ds.workouts if only is None or w.idx in only),
                                                              key=lambda w: w.entry.start, reverse=True)]
         steps.append((names, j.cls, j.priority))
-        if gate is not None and len(steps) == 2:
+        if gate is not None and len(steps) == at:
             assert gate.wait(WAIT)
         return real(ds, progress=progress, recorded=recorded, only=only, context=context)
     monkeypatch.setattr(AA, "compute_blocking", spy)
@@ -316,6 +327,7 @@ def test_after_a_code_change_the_classification_computes_hot_first_then_warm_and
     assert job.thread.priority == jobs.PRIORITIES["deploy_hot"] and job.thread.cls == "full"
     # the hot tier done, the warm one computing (held): the hot values are the new ones, kept on
     # disk without the signature (a restart now recomputes the rest), the older ones still the old
+    assert _wait(lambda: steps)                              # one wait per tier: each is a queue job (SP-2878)
     assert _wait(lambda: len(steps) == 2)
     snap = job.snapshot()
     assert snap["state"] == "computing" and snap["tier"] == "warm" and snap["n_done"] == 3 and snap["stale"]
@@ -368,6 +380,7 @@ def test_a_change_between_tiers_restarts_from_the_keys_and_moves_the_done_callba
     done = []
     job.when_done(lambda: done.append("first"), key="sweep")
     job.when_done(lambda: done.append("sweep"), key="sweep")                # one per key: the latest
+    assert _wait(lambda: steps)                              # the hot tier computing; one wait per tier (SP-2878)
     assert _wait(lambda: len(steps) == 2)                    # the warm tier computing (held)
     blocker, release, started = _hold(cls="full", priority="user", tenant="x")   # the only full place
     assert started.wait(5)
@@ -377,8 +390,25 @@ def test_a_change_between_tiers_restarts_from_the_keys_and_moves_the_done_callba
     job2 = AA.job_for(ds, priority="deploy_hot")
     assert job2 is not job and job.superseded and job.join(1) and done == []
     release.set()
-    assert AA.wait(ds)["state"] == "ready" and done == ["sweep"]           # once, after the new job's last tier
+    assert AA.wait(ds)["state"] == "ready"
+    _wait(lambda: done, WAIT)                                # the callbacks run just after the waiters wake (SP-2878)
+    assert done == ["sweep"]                                 # once, after the new job's last tier
     assert job2.computed and len(job2.computed) < len(AGES)                 # the keys kept what was done
+
+
+def test_a_callback_added_as_the_job_ends_still_runs(tmp_path, auto, monkeypatch):
+    """SP-2878: the last step took the list of callbacks, then marked the job done — one added in between
+    was dropped (the old series rows stayed until the next warm-up)."""
+    AA = auto
+    real, ran = AA.Job._end, []
+
+    def end(self):
+        if self.state == "ready":
+            self.when_done(lambda: ran.append("late"))
+        return real(self)
+    monkeypatch.setattr(AA.Job, "_end", end)
+    assert AA.wait(_aged_ds(tmp_path))["state"] == "ready"
+    assert _wait(lambda: ran, WAIT) and ran == ["late"]
 
 
 # ---------------------------------------------------------------------------- the old version goes last
@@ -417,8 +447,8 @@ def test_the_warm_up_sweeps_the_old_series_rows_only_after_the_last_tier(tmp_pat
     real = AA._branch_code()
     monkeypatch.setattr(AA, "_branch_code", lambda: {b: h + "-edited" for b, h in real.items()})
     ds2 = _aged_ds(tmp_path)
-    order = []
-    steps = _spy_steps(AA, monkeypatch)
+    order, last_tier = [], threading.Event()
+    steps = _spy_steps(AA, monkeypatch, last_tier, at=3)     # the cold tier: held
     monkeypatch.setattr(D, "sweep_series", lambda days=D.SERIES_SWEEP_DAYS, stores=None:
                         order.append(("sweep", [str(p) for p in stores or []], len(steps))) or 0)
     monkeypatch.setattr(WV, "_dataset", lambda: ds2)
@@ -426,9 +456,14 @@ def test_the_warm_up_sweeps_the_old_series_rows_only_after_the_last_tier(tmp_pat
     monkeypatch.setattr(CAL, "_registry", lambda: {})
     monkeypatch.setattr(RP, "warm_charts", lambda job=None: order.append(("charts", job.step)))
     WV._warm_slot()["low_again"] = False
+    # SP-2878: the warm-up's own steps (the charts last) and the classification run side by side, in no order
+    # between them — so the charts are let through first, with the last tier still computing: nothing swept yet
     WV._low_priority("startup")
+    assert [o[0] for o in order] == ["charts"]
+    last_tier.set()
     job = AA.job_for(ds2)
     assert job.join(WAIT)
+    assert _wait(lambda: len(order) > 1, WAIT)               # the sweep runs just after the waiters wake
     assert [s[2] for s in steps] == [jobs.PRIORITIES["deploy_hot"], jobs.PRIORITIES["warm"], jobs.PRIORITIES["cold"]]
     assert order[-1] == ("sweep", [str(ds2._series_home() / "series.db")], 3)    # after the cold tier, this store
     assert [o for o in order if o[0] == "sweep"] == [order[-1]]
@@ -646,7 +681,20 @@ def test_after_the_first_sync_the_overview_and_plan_inputs_come_before_the_back_
     monkeypatch.setattr(PSA, "_compute_inputs", lambda: seen.append(("inputs", len(WV._dataset().workouts))))
     monkeypatch.setattr(plan_auto, "busy", lambda: False)
     monkeypatch.setattr(CAL, "_registry", lambda: {})
-    monkeypatch.setattr(AA, "job_for", lambda d, **kw: seen.append(("classify", len(d.workouts), kw.get("priority"))))
+    # SP-2878: the classification is the warm-up's low-priority thread's, the complete Dataset the back-fill's —
+    # side by side: the complete one waits for the classification, which so always reads the hot-first one
+    classified, real_build = threading.Event(), WV._build_dataset
+
+    def classify(d, **kw):
+        seen.append(("classify", len(d.workouts), kw.get("priority")))
+        classified.set()
+
+    def build(*key, hot_first=None):
+        if hot_first is False:
+            assert classified.wait(WAIT)
+        return real_build(*key, hot_first=hot_first)
+    monkeypatch.setattr(AA, "job_for", classify)
+    monkeypatch.setattr(WV, "_build_dataset", build)
     monkeypatch.setattr(RP, "warm_charts", lambda job=None: None)
     with tenancy.use(F.u2):
         t = WV.warm_up("sync-coros")
@@ -884,13 +932,20 @@ def test_a_failed_back_fill_is_tried_again_by_the_next_request(first_import, mon
 
     def boom(*a, **k):
         raise RuntimeError("complete build failed")
+    # SP-2878: `error` shows before the hot-first Dataset is dropped — wait for the whole of _failed
+    failed, real_failed = threading.Event(), F.backfill._failed
+
+    def end(bf, e):
+        real_failed(bf, e)
+        failed.set()
+    monkeypatch.setattr(F.backfill, "_failed", end)
     with tenancy.use(F.u2):
         real = F.WV._build_dataset
         monkeypatch.setattr(F.WV, "_build_dataset", lambda *key, hot_first=None: boom() if hot_first is False
                             else real(*key, hot_first=hot_first))
         ds = F.WV._dataset()
         assert ds.deferred
-    assert _wait(lambda: F.backfill._STATE and next(iter(F.backfill._STATE.values())).state == "error", WAIT)
+    assert failed.wait(WAIT) and next(iter(F.backfill._STATE.values())).state == "error"
     monkeypatch.setattr(F.WV, "_build_dataset", real)
     with tenancy.use(F.u2):
         again = F.WV._dataset()                          # not the hot-first one kept for good

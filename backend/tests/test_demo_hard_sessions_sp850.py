@@ -8,6 +8,8 @@ a ≥ 10-min Zone 3 stretch.
 2. The linked trail run (linked.pick_sessions): with no trail session on the anchor day, the week's long
    trail session is done early on a free morning up to the anchor.
 3. The small build's tempo runs carry two 12′ Zone 3 stretches: the 閾值 tab has real data.
+4. SP-1069: whatever day the data is built on, a tempo / interval session reads as hard — checked on fixed dates
+   (every weekday, over the year), not only on the day the tests happen to run.
 Synthetic only: tmp_path, never ~/.wko5coach."""
 from __future__ import annotations
 
@@ -198,3 +200,45 @@ def test_small_build_has_the_linked_trail_run(small):
     tr = next((a for a in m["activities"] if a.get("kind") == "trail_plan"), None)
     assert tr, "no linked trail run"
     assert tr.get("linked") and tr["linked"]["title"] == tr["session"]["title"], tr
+
+
+# ---- 4. whatever day it is built on (SP-1069) ----------------------------------------------------------------
+
+# every weekday, over the year (the season moves the heat, so the HR): the schedule's random draws go with the
+# anchor's weekday — before the fix the Friday and Saturday ones had a 6×4′ read as an easy run
+ANCHORS = ["2026-10-30", "2026-12-25",      # Fridays: the queue was red on these days
+           "2026-12-26", "2027-07-10",      # Saturdays
+           "2027-02-07", "2027-03-22", "2027-04-27", "2027-06-09", "2027-08-26"]      # Sun Mon Tue Wed Thu
+
+
+@pytest.mark.parametrize("anchor", ANCHORS)
+def test_tempo_and_interval_runs_are_hard_whatever_day_the_data_is_built(anchor, tmp_path, monkeypatch):
+    """The generated data read as the app reads it, without the DB and the linked runs of a whole build."""
+    from backend.engine import planning
+    from backend.engine import workout_review as WR
+    from backend.engine.wko5expr.config import EngineConfig
+    from backend.engine.wko5expr.fitdataset import FitFolderDataset
+    day = dt.date.fromisoformat(anchor)
+    out = G.generate(tmp_path, anchor=day, small=True)
+    monkeypatch.setattr(planning, "PLAN_PATH", tmp_path / "plan.json")
+    ds = FitFolderDataset(tmp_path / "fit" / "coros", config=EngineConfig(parity=False), today=day,
+                          classifications={}, athlete_settings=[])
+    kinds = {Path(a["file"]).name: a["kind"] for a in out["activities"]}
+    rows = [(str(w.entry.start.date()), kinds[Path(str(w.entry.file)).name], WR.classify(ds, w)) for w in ds.workouts]
+    hard = [(d, k, c["type"], (c.get("stim") or {}).get("why")) for d, k, c in rows if k in ("tempo", "interval")]
+    assert {k for _, k, _, _ in hard} == {"tempo", "interval"}
+    assert all(t in ("quality", "hard_long", "test_cp") for _, _, t, _ in hard), hard
+
+
+def test_a_short_history_has_no_interval_run_before_its_cp_is_fresh():
+    """Every anchor day of a year: in the 8-week data an interval session always has one of the plan's CP rows
+    in the 42 days up to it, so it is judged by power — never left to whether a PD fit comes out."""
+    from backend.demo import season as S
+    from backend.engine import power_state as PS
+    assert S.CP_SETTLE_DAYS == PS.fresh_days()
+    for k in range(366):
+        anchor = MONDAY + dt.timedelta(days=k)
+        s = S.schedule(20261002, anchor, 8)
+        cps = [t.date for t in s.thresholds if t.cp]
+        stale = [p.date for p in s.activities if p.kind == "interval" and not PS.fresh_on(p.date, cps)]
+        assert any(p.kind == "interval" for p in s.activities) and not stale, (anchor, stale)

@@ -765,9 +765,7 @@ class Job:
             with self.lock:
                 self.state, self.n_done, self.finished = "ready", self.n_total, time.monotonic()
                 self.stale.clear()
-            callbacks = list(self._callbacks.values())
-            self._end()
-            for cb in callbacks:
+            for cb in self._end():
                 try:
                     cb()
                 except Exception:            # noqa: BLE001 — a callback never fails the job
@@ -778,16 +776,19 @@ class Job:
                 self.state, self.error, self.finished = "error", f"{type(e).__name__}: {e}"[:300], time.monotonic()
             self._end()
 
-    def _end(self) -> None:
-        """No step left: drop what only the steps needed and wake the waiters."""
+    def _end(self) -> list:
+        """No step left: drop what only the steps needed and wake the waiters. The callbacks left to run —
+        taken and the job marked done in one go (SP-2878): when_done adds to them until then and runs its
+        own after, so none is dropped in between."""
         self.entries = {}                    # the disk copy is not needed once the job is done
         self.keys = self.kb = None
         self.files = {}
-        with self.lock:                      # run (or, after an error, never run): let them go —
-            self._callbacks = {}             # a closure over the Dataset kept it alive (SP-394 第 6 條)
         if self.state == "computing" and self.superseded:
             self.finished = time.monotonic()
-        self.done.set()
+        with self.lock:                      # run (or, after an error, never run): let them go —
+            callbacks, self._callbacks = list(self._callbacks.values()), {}   # a closure over the Dataset
+            self.done.set()                  # kept it alive (SP-394 第 6 條)
+        return callbacks
 
     def when_done(self, fn, key: Optional[str] = None) -> None:
         """Run `fn()` once every step is done (at once when it is; never after an error). One
