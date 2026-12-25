@@ -22,6 +22,11 @@ read from the dictionary's own roads (TownGrid: road length per km2 around the w
 from the kept tags and coordinates needs no other data. Without a place (``town=None``) the answer
 is v1's: unknown.
 
+Rules v3 (SP-2901): ``access=no`` closes a way only when walking is not let back in. ``access`` is the
+default for every mode and ``foot=*`` overrides it for walkers, so ``access=no`` + ``foot=yes`` /
+``designated`` / ``permissive`` (no vehicles, walkers welcome: 大坑 3 號) is open -- neither the
+closed line nor the closed flag.
+
 Bump RULES_VERSION whenever any answer for some set of tags changes: it goes into the dictionary's
 manifest, so a reader knows which rules the stored classes came from.
 """
@@ -29,7 +34,7 @@ from __future__ import annotations
 
 import math
 
-RULES_VERSION = 2
+RULES_VERSION = 3
 
 # ---------------------------------------------------------------------------- vocabularies
 
@@ -69,6 +74,8 @@ SAC_T5PLUS = frozenset({"demanding_alpine_hiking", "difficult_alpine_hiking"})
 POOR_VISIBILITY = frozenset({"bad", "horrible", "no"})
 
 _YES = frozenset({"yes", "true", "1"})
+# foot=* values that let walkers onto a way whose general access is "no" (rules v3, SP-2901)
+FOOT_ALLOWED = frozenset({"yes", "designated", "permissive"})
 
 
 def _t(tags: dict | None, key: str) -> str:
@@ -104,12 +111,17 @@ def in_dictionary(tags: dict | None) -> bool:
     return True
 
 
+def closed_to_walkers(tags: dict | None) -> bool:
+    """``access=no`` that also holds on foot: ``foot=*`` beats the general ``access`` (rules v3)."""
+    return _t(tags, "access") == "no" and _t(tags, "foot") not in FOOT_ALLOWED
+
+
 # ---------------------------------------------------------------------------- the three answers
 
 def risk_flags(tags: dict | None) -> list[str]:
     """Trail-condition warnings, in RISK_FLAGS order (empty = nothing to warn about)."""
     out = []
-    if _t(tags, "access") == "no":
+    if closed_to_walkers(tags):
         out.append("closed")
     hw = _t(tags, "highway")
     if (hw in ABANDONED_HIGHWAYS or _t(tags, "abandoned") in _YES or _t(tags, "disused") in _YES
@@ -124,7 +136,7 @@ def risk_flags(tags: dict | None) -> list[str]:
 
 def line_class(tags: dict | None) -> str:
     """The line Rudy's map draws for this way (LINE_CLASSES)."""
-    if _t(tags, "access") == "no" or "abandoned" in risk_flags(tags):
+    if closed_to_walkers(tags) or "abandoned" in risk_flags(tags):
         return "closed"                                  # grey 已封閉 (abandoned: 推估, same grey)
     hw = effective_highway(tags)
     if hw == "steps":

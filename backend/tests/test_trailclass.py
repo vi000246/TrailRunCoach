@@ -28,6 +28,13 @@ from backend.engine import trailclass as tc
     ({"highway": "steps", "access": "no"}, "closed"),                              # closed beats the shape
     ({"abandoned:highway": "path"}, "closed"),
     ({"highway": "path", "abandoned": "yes"}, "closed"),
+    # SP-2901 (rules v3): no vehicles, walkers allowed -> not closed (大坑 3 號)
+    ({"highway": "path", "access": "no", "foot": "yes"}, "trail"),
+    ({"highway": "steps", "access": "no", "foot": "designated"}, "steps"),
+    ({"highway": "track", "access": "no", "foot": "permissive"}, "forest_road"),
+    ({"highway": "path", "access": "no", "foot": "no"}, "closed"),
+    ({"highway": "path", "access": "no", "foot": "private"}, "closed"),
+    ({"highway": "path", "abandoned": "yes", "access": "no", "foot": "yes"}, "closed"),   # abandoned stays closed
     ({}, "other"),
     (None, "other"),
 ])
@@ -78,6 +85,11 @@ def test_surface_class(tags, want):
     ({"highway": "path"}, []),
     ({"highway": "path", "access": "no"}, ["closed"]),
     ({"highway": "path", "access": "private"}, []),
+    ({"highway": "path", "access": "no", "foot": "yes"}, []),                       # SP-2901
+    ({"highway": "path", "access": "no", "foot": "designated"}, []),
+    ({"highway": "path", "access": "no", "foot": "permissive"}, []),
+    ({"highway": "path", "access": "no", "foot": "no"}, ["closed"]),
+    ({"highway": "path", "access": "no", "foot": "yes", "sac_scale": "alpine_hiking"}, ["sac_t4plus"]),
     ({"abandoned:highway": "path"}, ["abandoned"]),
     ({"highway": "path", "disused": "yes"}, ["abandoned"]),
     ({"highway": "path", "sac_scale": "demanding_mountain_hiking"}, []),            # T3: no flag

@@ -73,13 +73,13 @@ A way (bundle line, or tile piece):
 - `routes` only when the way is in a `route=hiking` / `route=foot` relation (Rudy's thick red line).
 - `tags`: the raw tags kept (`KEPT_TAGS`), so changed rules can be re-run without the source.
 
-### The classes (`trailclass.py`, rules v2)
+### The classes (`trailclass.py`, rules v3)
 
 `line` -- the line Rudy's map draws (MOI_OSM.xml / process_osm.py, SP-701):
 
 | line | when |
 |---|---|
-| closed | `access=no`, or an abandoned / disused way (abandoned: 推估, same grey) |
+| closed | `access=no` unless `foot=yes` / `designated` / `permissive` lets walkers in (rules v3, SP-2901), or an abandoned / disused way (abandoned: 推估, same grey) |
 | steps | `highway=steps` |
 | hard | path / footway / bridleway with `trail_visibility` bad / horrible / no, or `sac_scale` T5-T6; `highway=via_ferrata` |
 | trail | other path / footway / bridleway (the thin red dash; T1-T4 alike) |

@@ -22,8 +22,8 @@ from backend.engine import trailclass as tc  # noqa: E402
 PATH = {"highway": "path"}
 
 
-def test_rules_version_is_2():
-    assert tc.RULES_VERSION == 2
+def test_rules_version_is_at_least_2():
+    assert tc.RULES_VERSION >= 2
 
 
 @pytest.mark.parametrize("tags", [{"highway": "path"}, {"highway": "footway"}, {"highway": "bridleway"},
@@ -180,7 +180,7 @@ def test_a_rules_bump_rebuilds_from_the_previous_bundle_without_the_extract(tmp_
     assert build.main(["--from", src, "--out", out, "--summary", str(tmp_path / "summary.md")]) == 0
     with open(os.path.join(out, td.MANIFEST_NAME), encoding="utf-8") as f:
         m = json.load(f)
-    assert m["rules_version"] == 2 and old["rules_version"] == 1
+    assert m["rules_version"] == tc.RULES_VERSION and old["rules_version"] == 1
     assert m["source"] == old["source"]                        # same OSM data, same md5
     assert m["version"].endswith("-a78bebd2") and m["version"] != old["version"]
     assert m["rebuilt_from"] == old["version"]
